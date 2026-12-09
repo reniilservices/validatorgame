@@ -125,7 +125,7 @@
   <div class="stat"><div class="k">Reputation</div><div class="v" id="h-rep"></div></div>
   <div class="stat hide-m"><div class="k">Income / block</div><div class="v" id="h-inc"></div></div>
   <div class="stat hide-m"><div class="k">Block</div><div class="v chain"><span class="dot" id="h-dot"></span><span id="h-block"></span></div></div>
-  <div class="stat hide-m"><div class="k">gPLS price</div><div class="v" id="h-price"></div></div>
+  <div class="stat hide-m" title="Simulated in-game market. Not a real price."><div class="k">Sim market</div><div class="v" id="h-price"></div></div>
   <div class="speed"><button data-act="speed" data-arg="0">❚❚</button><button data-act="speed" data-arg="1">1×</button><button data-act="speed" data-arg="2">2×</button><button data-act="speed" data-arg="4">4×</button></div>
   <div class="speed"><button data-act="world" style="color:var(--text)">🌍 World</button></div>
 </div>
@@ -210,13 +210,14 @@ const MAX_FARMS = 5;
 // Cosmetics — kept across Hard Forks
 const DECOR = {
   floor:  { label:'Floor', items:[['tiles','Dark tiles',0],['raised','Data-center white',300_000],['epoxy','Gray epoxy',300_000],['wood','Oak planks',400_000],['carbon','Carbon fiber',600_000],['hex','Neon hex',800_000]] },
-  wall:   { label:'Walls', items:[['violet','Violet',0,0x3b3550],['slate','Slate',100_000,0x34404f],['white','Clean white',100_000,0xcfd4dd],['charcoal','Charcoal',100_000,0x232428],['forest','Forest green',150_000,0x2e4a3c],['navy','Navy',150_000,0x1f2a4a],['terracotta','Terracotta',150_000,0x7a3e2a],['plum','Plum',200_000,0x5a2147]] },
-  accent: { label:'Accent light', items:[['pink','Pink',0,0xff3cac],['cyan','Cyan',150_000,0x2bd4ff],['lime','Lime',150_000,0x9bff3c],['gold','Gold',150_000,0xffc83d],['white','White',150_000,0xffffff],['rainbow','Rainbow cycle',2_000_000,null]] },
-  rack:   { label:'Rack paint', items:[['default','Factory finish',0,null],['white','Arctic white',500_000,0xdfe3ea],['black','Matte black',500_000,0x101114],['purple','Royal purple',800_000,0x4b2a7a],['teal','Teal',800_000,0x13595e],['gold','Gold',3_000_000,0x8a6d1d]] },
+  wall:   { label:'Walls', items:[['violet','Violet',0,0x3b3550],['slate','Slate',100_000,0x34404f],['white','Clean white',100_000,0xcfd4dd],['charcoal','Charcoal',100_000,0x232428],['forest','Forest green',150_000,0x2e4a3c],['navy','Navy',150_000,0x1f2a4a],['terracotta','Terracotta',150_000,0x7a3e2a],['plum','Plum',200_000,0x5a2147],['obsidian','Founder obsidian',0,0x121218,'founder_pack']] },
+  accent: { label:'Accent light', items:[['pink','Pink',0,0xff3cac],['cyan','Cyan',150_000,0x2bd4ff],['lime','Lime',150_000,0x9bff3c],['gold','Gold',150_000,0xffc83d],['white','White',150_000,0xffffff],['rainbow','Rainbow cycle',2_000_000,null],['pulse','Founder PulseChain pink',0,0xff2f92,'founder_pack']] },
+  rack:   { label:'Rack paint', items:[['default','Factory finish',0,null],['white','Arctic white',500_000,0xdfe3ea],['black','Matte black',500_000,0x101114],['purple','Royal purple',800_000,0x4b2a7a],['teal','Teal',800_000,0x13595e],['gold','Gold',3_000_000,0x8a6d1d],['chrome','Founder chrome',0,0xc7cfdc,'founder_pack']] },
   light:  { label:'Lighting mood', items:[['cool','Cool white',0,0xf2f5ff],['warm','Warm',200_000,0xffdcb0],['neon','Neon violet',300_000,0xb08cff],['ice','Ice blue',300_000,0xa8d8ff]] },
 };
 const DECOR_PROPS = { sign:['Neon company sign',1_000_000,'Your company name glowing on the wall.'], plants:['Plants',150_000,'Potted plants by the door and in the corner.'], coffee:['Coffee corner',400_000,'Counter and coffee machine for tea breaks.'], trophy:['Trophy shelf',600_000,'A gold cup above the door for every badge you unlock.'] };
 const decorItem = (kind, key) => DECOR[kind].items.find(x => x[0] === key) || DECOR[kind].items[0];
+const hasItem = id => Array.isArray(S.gplsItems) && S.gplsItems.includes(id);   // GPLS shop items, verified on-chain by the server
 const defaultDecor = () => ({ floor:'tiles', wall:'violet', accent:'pink', rack:'default', light:'cool', props:{} });
 
 const BADGES = [
@@ -235,6 +236,7 @@ const BADGES = [
   ['mainnet','Mainnet Operator','Link a real PulseChain validator you run'],
   ['backer','Real Backer','Back 32M+ PLS on real PulseChain validators'],
   ['coop','Co-op Validator','Help your guild launch a real validator'],
+  ['founder','Founder','Own the GPLS Founder Pack'],
 ];
 
 /* =========================================================
@@ -309,7 +311,7 @@ const nodePrice = t => Math.round(NODE_TYPES[t].cost * (active('bear') ? 0.5 : 1
 const coolCost = () => Math.round(300_000 * Math.pow(2.2, S.cooling));
 const mktCost = () => Math.round(250_000 * Math.pow(2.1, S.marketing));
 const techCost = () => Math.round(600_000 * Math.pow(1.9, S.techs));
-const maxTechs = () => 2 + S.era*2;
+const maxTechs = () => 2 + S.era*2 + (hasItem('crew_bunk') ? 1 : 0);
 const isDay = () => { const p = (S.block % DAY_LEN)/DAY_LEN; return p > 0.2 && p < 0.75; };
 const price = () => 0.00001 * (1 + S.totalBurned/5e9) * S.mood * (active('bear')?0.6:1) * (active('mania')?1.25:1);
 const netWorth = () => S.coins + S.ownStake + delegatedTotal() + (S.guildStake||0) + S.nodes.reduce((a,n)=>a+NODE_TYPES[n.type].cost*0.5,0) + (S.farms||[]).reduce((a,f)=>a+FARM_TIERS[f.tier].cost*0.5,0);
@@ -599,13 +601,14 @@ const actions = {
   authWallet(id){ signInWallet(id); }, authGuest(){ authDo('guest'); },
   authOffline(){ try { localStorage.setItem('vt_offline', '1'); } catch(e){} ui.authOpen = false; closeModal(); log('Playing offline. Sign in any time from the Company tab.'); },
   authOpen(){ showAuth(); },
-  async authOut(){ await cloudSync(true); clearInterval(online.timer); await online.sb.auth.signOut(); online.user = null; online.status = 'signedout'; online.realCos = []; online.realGuilds = []; online.realDeleg = 0; Object.assign(real, realEmpty());
+  async authOut(){ await cloudSync(true); clearInterval(online.timer); await online.sb.auth.signOut(); online.user = null; online.status = 'signedout'; online.realCos = []; online.realGuilds = []; online.realDeleg = 0; Object.assign(real, realEmpty()); Object.assign(gpls, gplsEmpty());
     for (const k of Object.keys(S.dels)) if (isReal(k)) delete S.dels[k]; if (isRealGuild(S.guildId)){ S.guildId = null; S.guildStake = 0; }
     log('Signed out. Your progress is saved in the cloud.'); render(true); globe.refresh(); },
   realLink(){ const ids = (document.getElementById('rv_ids')?.value || '').split(/[\s,;]+/).filter(Boolean); if (!ids.length) return log('Enter your validator numbers first.', 'warn'); realCall('link', { ids }); },
   realFind(){ realCall('discover'); }, realRefresh(){ realCall('refresh'); },
   realUnlink(i){ realCall('unlink', { ids:[i] }); },
   realGuide(){ showRealGuide(); },
+  gplsBuy(id){ gplsPay(id); }, gplsRefresh(){ gplsLoad(true); }, gplsAbout(){ showGplsAbout(); },
   async projNew(){ const name = (document.getElementById('pj_name')?.value || '').trim(); const g = guild(S.guildId);
     if (!g || !g.real) return; if (name.length < 3) return log('Give the project a name (3+ letters).', 'warn');
     const r = await online.sb.from('guild_projects').insert({ guild_id:g.uuid, name, operator_id:uid() });
@@ -627,6 +630,7 @@ const actions = {
   farmUp(a){ const f = S.farms[+a]; if (!f || f.tier >= FARM_TIERS.length-1) return; const c = FARM_TIERS[f.tier+1].cost - FARM_TIERS[f.tier].cost*0.5; if (!spend(c)) return; f.tier++; log(`🛰️ ${f.city} upgraded to ${FARM_TIERS[f.tier].name} (${FARM_TIERS[f.tier].slots} slots).`, 'good'); globe.refresh(); },
   farmSell(a){ const i = +a, f = S.farms[i]; if (!f) return; S.coins += FARM_TIERS[f.tier].cost*0.5; S.farms.splice(i,1); const over = totalStake() - capacity(); if (over > 0) S.deleg = Math.max(0, S.deleg - over); log(`Sold your farm in ${f.city}.`); globe.refresh(); },
   decor(a){ const [kind, key] = a.split('|'); const it = DECOR[kind] && DECOR[kind].items.find(x => x[0] === key); if (!it) return; const id = kind + ':' + key;
+    if (it[4] && !hasItem(it[4])) return log('🔒 Part of the GPLS Founder Pack (Company tab).', 'warn');
     if (it[2] > 0 && !S.decorOwned[id]){ if (!spend(it[2])) return; S.decorOwned[id] = true; }
     S.decor[kind] = key; scene3.applyDecor(); },
   prop(a){ const P = DECOR_PROPS[a]; if (!P) return; const id = 'prop:' + a;
@@ -678,7 +682,7 @@ function showHelp(){
   <p>Earn 1B lifetime to <b>Hard Fork</b>: restart with permanent bonuses. Drag to pan, scroll or pinch to zoom, click a rack to manage it.</p>
   <p>⛓️ <b>Run a real PulseChain validator?</b> Connect your wallet and link it in the Company tab: its real status shows on your company and keeps paying in-game bonuses while it stays healthy.</p>
   <div class="btns"><button class="btn" data-act="closeModal">Start validating</button></div>
-  <p class="note" style="margin-top:12px">All coins and items are fictional and have no real-world value. <a href="terms.html" target="_blank" rel="noopener">Terms of Service</a> · <a href="privacy.html" target="_blank" rel="noopener">Privacy Policy</a></p>`);
+  <p class="note" style="margin-top:12px">In-game coins and items are fictional and have no real-world value. GPLS is a separate PulseChain token with no promised value. <a href="terms.html" target="_blank" rel="noopener">Terms of Service</a> · <a href="privacy.html" target="_blank" rel="noopener">Privacy Policy</a></p>`);
 }
 
 /* =========================================================
@@ -945,7 +949,7 @@ async function signInWallet(id){
     if (res.error){ const m = res.error.message || 'Sign-in failed';
       return authMsg(/disabled|not enabled|provider/i.test(m) ? 'Wallet sign-in is not switched on yet on the game server.' : m); }
     online.user = res.data.user || (res.data.session && res.data.session.user);
-    online.carry = carry;
+    online.carry = carry; online.walletProv = prov;
     try { localStorage.removeItem('vt_offline'); } catch(e){}
     ui.authOpen = false; closeModal(); await afterSignIn();
   } catch (e) { authMsg(e && e.code === 4001 ? 'You cancelled in your wallet.' : (e.message || String(e))); }
@@ -995,7 +999,7 @@ async function afterSignIn(){
     clearInterval(online.timer); online.timer = setInterval(() => cloudSync(), CLOUD.syncEvery);
     online.carry = null;
     log(`☁️ Online as ${online.user.is_anonymous ? 'guest' : shortAddr(walletOfUser(online.user)) || 'player'}.`, 'good');
-    realLoad(true);
+    realLoad(true); gplsLoad(true);
   } catch (e) { online.status = 'error'; online.err = e.message || String(e); log('☁️ Could not reach the game server. Playing offline for now.', 'warn'); }
   render(true);
 }
@@ -1038,7 +1042,8 @@ async function cloudSync(force = false){
     if (mem.data){ S.guildId = 'rg_' + mem.data.guild_id; S.guildStake = +mem.data.stake; online.myPoolServer = +mem.data.stake; }
     else if (isRealGuild(S.guildId)){ S.guildId = null; S.guildStake = 0; online.myPoolServer = 0; }
     online.status = 'online'; online.err = '';
-    realLoad();
+    realLoad(); gplsLoad();
+    if (S.gplsPending && S.gplsPending.tx && !gpls.busy && isWalletUser()){ const p = S.gplsPending; gplsVerify(p.tx, p.id, 2); }
   } catch (e) { online.status = 'error'; online.err = e.message || String(e); }
   finally { online.busy = false; globe.refresh(); render(); }
 }
@@ -1161,6 +1166,125 @@ function projectsSection(g){
 }
 
 /* =========================================================
+   GPLS — the game's PulseChain token (created on Liberty Launch).
+   The game never mints or sells GPLS. Players buy it on the launchpad / LibertySwap
+   and spend it here by sending it to the treasury; the server checks every payment
+   on-chain before granting the item. Token, treasury and prices live in Supabase
+   (gpls_config / gpls_shop), so they can change without a new upload.
+   ========================================================= */
+const gplsEmpty = () => ({ cfg:null, shop:[], owned:[], bal:null, busy:false, msg:'', loadedAt:0 });
+const gpls = gplsEmpty();
+const gplsLive = () => !!(gpls.cfg && gpls.cfg.token && gpls.cfg.treasury);
+const hexPad = h => h.replace(/^0x/, '').padStart(64, '0');
+function gplsUnits(x){ const [i, f = ''] = String(x).split('.'); return BigInt(i || '0') * 10n ** 18n + BigInt((f + '0'.repeat(18)).slice(0, 18) || '0'); }
+const fmtGpls = u => { const n = Number(u / 10n ** 12n) / 1e6; return n.toLocaleString('en-US', { maximumFractionDigits: n < 10 ? 4 : 2 }); };
+async function pulseRpc(method, params){
+  const r = await withTimeout(fetch('https://rpc.pulsechain.com', { method:'POST', headers:{ 'content-type':'application/json' },
+    body:JSON.stringify({ jsonrpc:'2.0', id:1, method, params }) }).then(r => r.json()), 12000);
+  if (r.error) throw new Error(r.error.message || 'PulseChain RPC error'); return r.result;
+}
+async function gplsBalance(){
+  const wa = walletOfUser(online.user); if (!wa || !gpls.cfg || !gpls.cfg.token) return;
+  try { const r = await pulseRpc('eth_call', [{ to:gpls.cfg.token, data:'0x70a08231' + hexPad(wa) }, 'latest']); gpls.bal = BigInt(r && r !== '0x' ? r : '0x0'); }
+  catch (e) { gpls.bal = null; }
+}
+async function gplsLoad(force = false){
+  if (!online.sb || !online.user || (!force && Date.now() - gpls.loadedAt < 60_000)) return;
+  gpls.loadedAt = Date.now();
+  try {
+    const [c, sh, own] = await Promise.all([
+      online.sb.from('gpls_config').select('token,treasury,buy_url,season_prize_gpls').eq('id', 1).maybeSingle(),
+      online.sb.from('gpls_shop').select('id,name,description,price_gpls,active,sort').eq('active', true).order('sort'),
+      online.sb.from('gpls_purchases').select('item_id').eq('player_id', uid()),
+    ]);
+    gpls.cfg = c.data || null; gpls.shop = (sh.data || []).sort((a, b) => a.sort - b.sort);
+    if (own.data){ gpls.owned = own.data.map(r => r.item_id); gplsApply(); }
+    await gplsBalance();
+  } catch (e) { /* GPLS is optional */ }
+  render(true);
+}
+// server-verified purchases are the source of truth when online
+function gplsApply(){
+  const before = (S.gplsItems || []).join();
+  S.gplsItems = [...new Set(gpls.owned)];
+  if (hasItem('founder_pack')) award('founder');
+  if (S.gplsItems.join() !== before){ scene3.syncTechs(); render(true); }
+}
+async function walletForPayments(){
+  const wa = walletOfUser(online.user);
+  const tryProv = async p => { try { const a = await p.request({ method:'eth_accounts' }); return (a || []).map(x => x.toLowerCase()).includes(wa) ? p : null; } catch(e){ return null; } };
+  if (online.walletProv && await tryProv(online.walletProv)) return online.walletProv;
+  for (const w of walletChoices()) if (w.provider){ const p = await tryProv(w.provider); if (p) return (online.walletProv = p); }
+  const first = walletChoices().find(w => w.provider); if (!first) throw new Error('No wallet found in this browser.');
+  await first.provider.request({ method:'eth_requestAccounts' });
+  if (!(await tryProv(first.provider))) throw new Error(`Switch your wallet to ${shortAddr(wa)}, the address you signed in with.`);
+  return (online.walletProv = first.provider);
+}
+async function gplsPay(id){
+  const item = gpls.shop.find(x => x.id === id);
+  if (!item || !gplsLive() || gpls.busy) return;
+  if (hasItem(id)) return log('You already own that.', 'warn');
+  const wa = walletOfUser(online.user); if (!wa) return showAuth();
+  const units = gplsUnits(item.price_gpls);
+  if (gpls.bal != null && gpls.bal < units) return showModal(`<h2>Not enough GPLS</h2><p>${esc(item.name)} costs <b>${fmtGpls(units)} GPLS</b> and your wallet holds ${fmtGpls(gpls.bal)}.</p><div class="btns"><a class="btn" href="${esc(gpls.cfg.buy_url)}" target="_blank" rel="noopener">Get GPLS</a><button class="btn ghost" data-act="closeModal">Close</button></div>`);
+  gpls.busy = true; gpls.msg = 'Confirm the payment in your wallet…'; render(true);
+  let tx = null;
+  try {
+    const prov = await walletForPayments();
+    await switchChain(prov, '0x171');
+    tx = await prov.request({ method:'eth_sendTransaction', params:[{ from:wa, to:gpls.cfg.token, value:'0x0',
+      data:'0xa9059cbb' + hexPad(gpls.cfg.treasury) + hexPad(units.toString(16)) }] });
+    S.gplsPending = { tx, id }; save();
+    log(`🪙 Paid ${fmtGpls(units)} GPLS for ${item.name}. Waiting for PulseChain to confirm…`, 'good');
+    await gplsVerify(tx, id);
+  } catch (e) {
+    const m = e && e.code === 4001 ? 'You cancelled in your wallet.' : (e.message || String(e));
+    gpls.msg = /transfer|locked|bonding|graduat/i.test(m) ? 'GPLS can\'t be sent yet: it unlocks when it graduates on Liberty Launch.' : m;
+    log('🪙 ' + gpls.msg, 'bad');
+  } finally { gpls.busy = false; render(true); }
+}
+async function gplsVerify(tx, id, tries = 24){
+  for (let i = 0; i < tries; i++){
+    let d;
+    try {
+      const { data, error } = await withTimeout(online.sb.functions.invoke('gpls', { body:{ action:'verify', tx, item:id } }), 30000);
+      d = data; if (error){ try { d = await error.context.json(); } catch(_){ d = { ok:false, reason:error.message }; } }
+    } catch (e) { d = { ok:false, pending:true, reason:e.message }; }
+    if (d && d.ok){ gpls.owned = (d.items || []).map(r => r.item_id); gplsApply(); S.gplsPending = null; save();
+      const it = gpls.shop.find(x => x.id === id); gpls.msg = `${it ? it.name : 'Item'} unlocked. Thank you!`; log('🪙 ' + gpls.msg, 'good'); gplsBalance().then(() => render(true)); return true; }
+    if (!d || !d.pending){ gpls.msg = (d && d.reason) || 'Could not verify the payment.'; log('🪙 ' + gpls.msg, 'bad'); if (!/already/i.test(gpls.msg)) S.gplsPending = null; return false; }
+    gpls.msg = d.reason || 'Waiting for PulseChain…'; render(true);
+    await new Promise(r => setTimeout(r, 5000));
+  }
+  gpls.msg = 'Still confirming. It will be checked again next time you open the game.'; return false;
+}
+function showGplsAbout(){
+  const c = gpls.cfg || {};
+  showModal(`<h2>GPLS</h2>
+    <p>GPLS is Validator Tycoon's token on PulseChain. It was launched on Liberty Launch: no presale and no team allocation, and it trades on LibertySwap once it graduates.</p>
+    <p><b>Spend it</b> on items in this tab. Payments go to the game treasury and are checked on PulseChain before the item unlocks.</p>
+    ${+c.season_prize_gpls > 0 ? `<p><b>Earn it:</b> the top companies each season share <b>${fmt(+c.season_prize_gpls)} GPLS</b> from the treasury.</p>` : ''}
+    <p class="note">GPLS is a volatile crypto token. Its price can fall to zero, and nothing in the game promises any value or return. Purchases are final. In-game coins are separate and have no real-world value. This is not financial advice. Validator Tycoon is not affiliated with LibertySwap or PulseChain.</p>
+    ${c.token ? `<p class="note">Token: <span class="mono">${esc(c.token)}</span></p>` : ''}
+    <div class="btns">${c.buy_url ? `<a class="btn" href="${esc(c.buy_url)}" target="_blank" rel="noopener">Get GPLS</a>` : ''}<button class="btn ghost" data-act="closeModal">Close</button></div>`);
+}
+function gplsSection(){
+  if (!online.user || !gpls.cfg) return '';
+  if (!gplsLive()) return `<div class="sec"><h3>🪙 GPLS</h3><div class="card"><div class="desc">GPLS, the game's PulseChain token, is coming. Spend it on Founder items, longer offline earnings and an extra crew slot.</div><div class="btns"><button class="btn sm ghost" data-act="gplsAbout">About GPLS</button></div></div></div>`;
+  const wa = walletOfUser(online.user);
+  const rows = gpls.shop.map(it => { const own = hasItem(it.id), units = gplsUnits(it.price_gpls);
+    return `<div class="row"><div><div class="name">${esc(it.name)} ${own ? '<span class="tag good">OWNED</span>' : ''}</div><div class="desc">${esc(it.description)}</div></div>
+      ${own ? '' : `<button class="btn sm" data-act="gplsBuy" data-arg="${esc(it.id)}" ${!wa || gpls.busy ? 'disabled' : ''}>${fmtGpls(units)} GPLS</button>`}</div>`; }).join('');
+  return `<div class="sec"><h3>🪙 GPLS</h3><div class="card">
+    ${wa ? `<div class="kv"><span>Your GPLS</span><span>${gpls.bal == null ? '—' : fmtGpls(gpls.bal)}</span></div>` : `<div class="desc">Connect a wallet to buy with GPLS.</div>`}
+    ${rows}
+    <div class="btns"><a class="btn sm" href="${esc(gpls.cfg.buy_url)}" target="_blank" rel="noopener">Get GPLS</a><button class="btn sm ghost" data-act="gplsRefresh">Refresh</button><button class="btn sm ghost" data-act="gplsAbout">About GPLS</button></div>
+    ${gpls.busy ? `<div class="desc">${esc(gpls.msg)}</div>` : gpls.msg ? `<div class="desc">${esc(gpls.msg)}</div>` : ''}
+    <div class="note" style="margin-top:6px">Payments go to the game treasury and unlock after PulseChain confirms them. Purchases are final. GPLS is a volatile token with no promised value; not financial advice.</div>
+  </div></div>`;
+}
+
+/* =========================================================
    UI RENDER
    ========================================================= */
 function leaderboard(){
@@ -1255,7 +1379,8 @@ function farmsSection(){
 function tabDesign(){
   let h = `<div class="note" style="margin-bottom:10px">Make your server room your own. You pay once for each design and can switch back any time. Designs are kept when you Hard Fork.</div>`;
   for (const [kind, D] of Object.entries(DECOR)){
-    h += `<div class="sec"><h3>${D.label}</h3><div class="btns">${D.items.map(([key, label, cost, col]) => {
+    h += `<div class="sec"><h3>${D.label}</h3><div class="btns">${D.items.filter(it => !it[4] || hasItem(it[4]) || gplsLive()).map(([key, label, cost, col, need]) => {
+      if (need && !hasItem(need)) return `<button class="btn sm ghost" data-act="tab" data-arg="company" title="GPLS Founder Pack">🔒 ${label}</button>`;
       const owned = cost === 0 || S.decorOwned[kind+':'+key], on = S.decor[kind] === key;
       const sw = col != null ? `<span style="display:inline-block;width:11px;height:11px;border-radius:3px;background:#${col.toString(16).padStart(6,'0')};margin-right:5px;vertical-align:-1px"></span>` : (kind==='accent'?'🌈 ':'');
       return `<button class="btn sm ${on?'':'ghost'}" data-act="decor" data-arg="${kind}|${key}" ${!owned && S.coins<cost?'disabled':''}>${sw}${label}${owned?'':' · '+fmt(cost)}</button>`;
@@ -1337,7 +1462,7 @@ function tabCompany(){
   const lb = full.map((r,i) => ({...r, i})).filter(r => r.i < 10 || r.me).map(r => `<div class="lb ${r.me?'me':''}"><span>#${r.i+1} ${r.cc?FLAGS(r.cc)+' ':''}${esc(r.name)}</span><span class="mono">${fmt(r.nw)}</span></div>`).join('');
   const gl = NET.guilds().slice().sort((a,b)=>guildTotal(b)-guildTotal(a)).slice(0,8).map((g,i)=>`<div class="lb ${S.guildId===g.id?'me':''}"><span>#${i+1} <span style="color:#${g.color.toString(16).padStart(6,'0')}">●</span> ${esc(g.name)}</span><span class="mono">${guildVals(g)} val · ${fmt(guildTotal(g))}</span></div>`).join('');
   const g = forkGain();
-  return `${accountSection()}${mainnetSection()}<div class="sec"><h3>Company name</h3><input type="text" maxlength="28" value="${esc(S.company)}" data-input="name"></div>
+  return `${accountSection()}${gplsSection()}${mainnetSection()}<div class="sec"><h3>Company name</h3><input type="text" maxlength="28" value="${esc(S.company)}" data-input="name"></div>
   <div class="sec"><h3>Your CEO (sits at the desk)</h3><div class="btns">${scene3.CEO_CAST.map(k=>`<button class="btn sm ${S.ceo===k?'':'ghost'}" data-act="ceo" data-arg="${k}">${scene3.NAMES[k]}</button>`).join('')}</div></div>
   <div class="sec"><h3>Season ${S.season} leaderboard · ends in ${S.seasonEnd - S.block} blocks</h3><div class="card">${lb}</div><div class="note">You're #${myRank+1} of ${full.length}. Ranked by net worth. ${online.user ? 'Everyone here is a real player.' : 'Other companies are computer-run. Sign in to compete with real players.'}</div></div>
   <div class="sec"><h3>Guild leaderboard</h3><div class="card">${gl}</div></div>
@@ -1352,8 +1477,8 @@ function tabCompany(){
   <div class="note" style="margin-top:6px">In the blockchain version, badges become soulbound tokens on PulseChain and season prizes are paid from an on-chain pool. Those contracts are written but not live yet.</div></div>
   <div class="sec"><h3>Live chain</h3><div class="card"><div class="desc">${chain.live?`Connected to PulseChain: real block #${chain.block.toLocaleString()}. Each new real block gives +10% rewards for 5 blocks.`:'Running on a simulated chain. When hosted somewhere that allows network calls, the game reads real PulseChain blocks and gives a live bonus.'}</div></div></div>
   <div class="sec"><h3>Settings</h3><div class="btns"><button class="btn sm ghost" data-act="lowgfx">Low graphics: ${S.lowGfx?'ON':'off'}</button><button class="btn sm ghost" data-act="help">How to play</button><button class="btn sm danger" data-act="reset">Reset save</button></div>
-  <div class="note" style="margin-top:6px">Offline earnings run at 50% for up to 8 hours.</div></div>
-  <div class="sec"><h3>Legal</h3><div class="note">Validator Tycoon is a simulation: coins and items are fictional, have no real-world value, and nothing here is financial advice. Not affiliated with PulseChain.<br><a href="terms.html" target="_blank" rel="noopener">Terms of Service</a> · <a href="privacy.html" target="_blank" rel="noopener">Privacy Policy</a></div></div>`;
+  <div class="note" style="margin-top:6px">Offline earnings run at 50% for up to ${hasItem('night_shift') ? 16 : 8} hours.</div></div>
+  <div class="sec"><h3>Legal</h3><div class="note">Validator Tycoon is a simulation: in-game coins and items are fictional and have no real-world value. GPLS is a real, volatile PulseChain token with no promised value or return. Nothing here is financial advice. Not affiliated with PulseChain or LibertySwap.<br><a href="terms.html" target="_blank" rel="noopener">Terms of Service</a> · <a href="privacy.html" target="_blank" rel="noopener">Privacy Policy</a></div></div>`;
 }
 function companyCard(c){
   const g = c.guild && guild(c.guild), mine = S.dels[c.id] || 0, per1m = 1e6*UNIT_RATE*DELEGATE_EFF*(1-c.comm);
@@ -1448,7 +1573,7 @@ function render(force=false){
   $('#h-inc').textContent = fmt(S.incomeEMA);
   $('#h-block').textContent = chain.live ? '#'+chain.block.toLocaleString() : '#'+S.block.toLocaleString();
   $('#h-dot').className = 'dot' + (chain.live?' live':'');
-  $('#h-price').textContent = '$'+price().toFixed(7);
+  $('#h-price').textContent = '×'+(price()/0.00001).toFixed(2);
   document.querySelectorAll('.speed button').forEach(b => b.classList.toggle('on', +b.dataset.arg === speed));
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.arg === tab));
   $('#events').innerHTML = chips();
@@ -2584,7 +2709,7 @@ function boot(){
   const loaded = load();
   if (loaded){
     S = loaded;
-    const secs = Math.min(8*3600, (Date.now() - (S.lastSave||Date.now()))/1000);
+    const secs = Math.min((hasItem('night_shift') ? 16 : 8)*3600, (Date.now() - (S.lastSave||Date.now()))/1000);
     if (secs > 60){
       const gain = Math.max(0, S.incomeEMA) * secs * 0.5;
       S.coins += gain; S.lifetime += gain; S.block += Math.floor(secs);

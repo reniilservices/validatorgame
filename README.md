@@ -65,6 +65,11 @@ The game connects to the Supabase project `ieiluyjwhpjzofvasyck` (URL and publis
 
 Database migrations: `supabase/schema.sql`, `multiplayer.sql`, `003_public_stats_invoker_views.sql`, `004_wallets_real_validators.sql`. Edge Function: `supabase/functions/validators` (deployed with JWT verification off because it checks the user itself).
 
+**GPLS token (Liberty Launch):** GPLS is created on Liberty Launch (`launchpad.libertyswap.finance`): 1B fixed supply, 82% sold on a bonding curve, graduates to LibertySwap V3 at 192M PLS with liquidity locked forever, and the creator gets no tokens. The game never mints or sells GPLS. Players buy it there and spend it in the Company tab: the wallet sends an ERC-20 transfer to the treasury, and the `gpls` Edge Function checks the receipt on PulseChain (right token, from the player's wallet, to the treasury, at least the price, each transaction used once) before recording it in `gpls_purchases`. Items: Founder Pack (chrome racks, obsidian walls, PulseChain-pink accent, Founder badge), Night Shift Contract (16 h offline earnings), Crew Bunk (+1 technician). Before GPLS graduates, transfers are locked, so payments show a clear "unlocks at graduation" message.
+- Switch it on after launch, in the Supabase table editor: `gpls_config` → set `token` (the GPLS contract address, lowercase) and `treasury` (lowercase; a multisig is best), optionally `buy_url` (the token's Liberty Launch page) and `season_prize_gpls`. Edit prices in `gpls_shop`. No new upload needed.
+- Migration `supabase/005_gpls.sql`; function `supabase/functions/gpls` (JWT verification off; it checks the user itself); unit test in `supabase/functions/gpls/test`.
+- The top-bar "Sim market" index is the game's simulated market, deliberately not shown in dollars so it can't be mistaken for GPLS's price.
+
 **Community staking pool (draft):** `contracts/TycoonStakingPool.sol` + `docs/STAKING_POOL.md`: any-amount pooling into real validators at a 3% reward fee (5% cap). Unaudited, refuses to deploy on mainnet; simulation in `contracts/test/pool-sim.mjs`.
 
 **Deploy:** Vercel → Add New → Project → import `reniilservices/validatorgame`, framework *Other*, no build command. Every push to `main` redeploys.
