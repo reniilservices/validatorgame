@@ -1216,12 +1216,13 @@ async function gplsBalance(){
   } catch (e) { /* keep the last values */ }
 }
 // In-game power from staked GPLS (staking pays no GPLS). Tiers come from the server.
-function stakeTier(){
-  const tiers = (gpls.cfg && Array.isArray(gpls.cfg.stake_tiers)) ? gpls.cfg.stake_tiers : [[1000,5],[10000,10],[50000,15],[250000,20]];
-  const st = gpls.staked != null ? gpls.staked : BigInt(S.gplsStaked || '0'); let best = null;
-  for (const t of tiers) if (st >= gplsUnits(t[0])) best = t; return best;
-}
-function stakeMult(){ if (!online.user) return 1; const t = stakeTier(); return t ? 1 + t[1] / 100 : 1; }
+// In-game power from staked GPLS (staking pays no GPLS). Any amount counts: the boost grows with the square root
+// of the stake, so small stakers get a real boost and whales hit a cap. Curve settings come from the server.
+function stakeCurve(){ const c = gpls.cfg && gpls.cfg.stake_boost; return { k: +(c && c.k) || 0.05, max: +(c && c.max) || 25 }; }
+const stakedGpls = () => Number((gpls.staked != null ? gpls.staked : BigInt(S.gplsStaked || '0')) / 10n ** 15n) / 1000;
+function boostFor(g){ const c = stakeCurve(); return Math.min(c.max, c.k * Math.sqrt(Math.max(0, g))); }
+function stakeBoost(){ return boostFor(stakedGpls()); }
+function stakeMult(){ if (!online.user) return 1; return 1 + stakeBoost() / 100; }
 async function waitReceipt(tx, what){
   for (let i = 0; i < 60; i++){
     try { const r = await pulseRpc('eth_getTransactionReceipt', [tx]); if (r){ if (r.status !== '0x1') throw new Error(`${what} failed on-chain.`); return r; } }
@@ -1273,7 +1274,7 @@ async function gplsLoad(force = false){
   gpls.loadedAt = Date.now();
   try {
     const [c, sh, own] = await Promise.all([
-      online.sb.from('gpls_config').select('token,treasury,buy_url,season_prize_gpls,checkout,stake_tiers').eq('id', 1).maybeSingle(),
+      online.sb.from('gpls_config').select('token,treasury,buy_url,season_prize_gpls,checkout,stake_boost').eq('id', 1).maybeSingle(),
       online.sb.from('gpls_shop').select('id,name,description,price_gpls,active,sort').eq('active', true).order('sort'),
       online.sb.from('gpls_purchases').select('item_id').eq('player_id', uid()),
     ]);
@@ -1372,14 +1373,14 @@ function gplsSection(){
 }
 function stakeSection(){
   if (!gplsLive() || !gpls.cfg.checkout || !walletOfUser(online.user)) return '';
-  const t = stakeTier(), tiers = Array.isArray(gpls.cfg.stake_tiers) ? gpls.cfg.stake_tiers : [];
+  const b = stakeBoost(), c = stakeCurve(), capAt = Math.pow(c.max / c.k, 2);
   const now = Date.now() / 1000, ready = gpls.pending > 0n && now >= gpls.unlockAt;
   const left = gpls.unlockAt > now ? Math.ceil((gpls.unlockAt - now) / 3600) : 0;
   return `<div class="sec"><h3>🔒 Stake GPLS for game power</h3><div class="card">
     <div class="kv"><span>Staked</span><span>${gpls.staked == null ? '—' : fmtGpls(gpls.staked)} GPLS</span></div>
-    <div class="kv"><span>Income boost</span><span>${t ? '+' + t[1] + '%' : 'none yet'}</span></div>
+    <div class="kv"><span>Income boost</span><span>${b > 0 ? '+' + b.toFixed(b < 10 ? 2 : 1) + '%' : 'none yet'}</span></div>
     ${gpls.pending > 0n ? `<div class="kv"><span>Unstaking</span><span>${fmtGpls(gpls.pending)} GPLS · ${ready ? 'ready' : left > 48 ? Math.ceil(left/24) + ' days left' : left + ' h left'}</span></div>` : ''}
-    <div class="desc">${tiers.map(x => `${fmt(x[0])} GPLS → +${x[1]}%`).join(' · ')}</div>
+    <div class="desc">Stake any amount. The boost grows with your stake, up to +${c.max}% at ${fmt(capAt)} GPLS: ${[100, 1000, 10000, 100000].map(g => `${fmt(g)} → +${boostFor(g).toFixed(1)}%`).join(' · ')}</div>
     <div class="btns"><input type="number" min="1" step="1" id="gs_amt" placeholder="GPLS" style="width:110px">
       <button class="btn sm" data-act="gplsStake" ${gpls.busy?'disabled':''}>Stake</button>
       <button class="btn sm ghost" data-act="gplsUnstake" ${gpls.busy||!gpls.staked?'disabled':''}>Unstake</button>
