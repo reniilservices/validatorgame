@@ -39,7 +39,7 @@ show('list', await call('jwtW', { action:'list' }));
 console.log('recorded:', JSON.stringify(db.gpls_purchases.map(p => [p.item_id, p.amount_gpls, p.block])));
 show('reuse tx for another item', await call('jwtW', { action:'verify', tx:h(1), item:'crew_bunk' }));
 // ---- checkout-contract mode
-const CHK = '0x' + '5c'.repeat(20), PUR = '0x9b429a8fe2296e0c55b003fb026b35c55fc68cea615f6fb9d533ec800634dd4b';
+const CHK = '0x' + '5c'.repeat(20), PUR = '0xe77cbc13e5c997e7e50f7bcc53ab26c0ad8be2382c137a6464d4fb30097f4363';
 const itemT = id => '0x' + Buffer.from(id).toString('hex').padEnd(64, '0');
 const plog = (who, id, units, burned) => ({ address:CHK, topics:[PUR, pad(who), itemT(id)], data:'0x' + units.toString(16).padStart(64,'0') + burned.toString(16).padStart(64,'0') });
 db.gpls_config[0].checkout = CHK; db.gpls_shop.push({ id:'ceo_suzie', price_gpls:1500, active:true }, { id:'ceo_joe', price_gpls:1500, active:true });

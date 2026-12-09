@@ -1,4 +1,4 @@
--- Validator Tycoon — 006: GplsGame contract (checkout with auto-burn + staking lock), CEOs sold for GPLS.
+-- Validator Tycoon — 006: GplsGame contract (checkout + staking), CEOs sold for GPLS.
 alter table public.gpls_config
   add column if not exists checkout text check (checkout is null or checkout ~ '^0x[0-9a-f]{40}$'),
   -- staking for in-game power, any amount: boost % = min(max, k * sqrt(GPLS staked)). Staking pays no GPLS.

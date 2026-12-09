@@ -6,7 +6,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const RPCS = ['https://rpc.pulsechain.com', 'https://pulsechain-rpc.publicnode.com'];
 const TRANSFER = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
-const PURCHASE = '0x9b429a8fe2296e0c55b003fb026b35c55fc68cea615f6fb9d533ec800634dd4b';   // GplsGame Purchase(address,bytes32,uint256,uint256)
+const PURCHASE = '0xe77cbc13e5c997e7e50f7bcc53ab26c0ad8be2382c137a6464d4fb30097f4363';   // GplsGame Purchase(address,bytes32,uint256)
 const itemTopic = (id: string) => '0x' + [...new TextEncoder().encode(id)].map(b => b.toString(16).padStart(2, '0')).join('').padEnd(64, '0');
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -81,7 +81,7 @@ Deno.serve(async (req) => {
   if (receipt.status !== '0x1') return json({ ok: false, reason: 'That transaction failed on-chain. No GPLS was spent.' }, 400);
 
   const need = toUnits(item.price_gpls);
-  // Via the GplsGame checkout contract (burn share + treasury share, one Purchase event per item),
+  // Via the GplsGame checkout contract (stakers' share + treasury share, one Purchase event per item),
   // or a plain GPLS transfer to the treasury when no checkout contract is configured.
   const logs = receipt.logs || [];
   const paid = cfg.checkout

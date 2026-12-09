@@ -1289,7 +1289,7 @@ function projectsSection(g){
    on-chain before granting the item. Token, treasury and prices live in Supabase
    (gpls_config / gpls_shop), so they can change without a new upload.
    ========================================================= */
-const gplsEmpty = () => ({ penaltyBps:null, cfg:null, shop:[], owned:[], bal:null, staked:null, pending:null, unlockAt:0, burned:null, burnBps:null, cooldown:null, earned:null, rewardBps:null, totalRewards:null, busy:false, msg:'', loadedAt:0 });
+const gplsEmpty = () => ({ penaltyBps:null, cfg:null, shop:[], owned:[], bal:null, staked:null, pending:null, unlockAt:0, cooldown:null, earned:null, rewardBps:null, totalRewards:null, busy:false, msg:'', loadedAt:0 });
 const gpls = gplsEmpty();
 const gplsLive = () => !!(gpls.cfg && gpls.cfg.token && gpls.cfg.treasury);
 const gplsShopOpen = () => gplsLive() && !!gpls.cfg.shop_open;   // you open the shop once GPLS has a market price
@@ -1309,10 +1309,10 @@ async function gplsBalance(){
   try { gpls.bal = BigInt(await ethCall(gpls.cfg.token, '0x70a08231' + hexPad(wa))); } catch (e) { gpls.bal = null; }
   const c = gpls.cfg.checkout; if (!c) return;
   try {
-    const [st, pe, tb, bb, cd, er, rb, tr] = await Promise.all([ethCall(c, '0xaf500ba3' + hexPad(wa)), ethCall(c, '0xf44136a1' + hexPad(wa)), ethCall(c, '0xd89135cd'), ethCall(c, '0x53deb3d6'), ethCall(c, '0x787a08a6'),
+    const [st, pe, cd, er, rb, tr] = await Promise.all([ethCall(c, '0xaf500ba3' + hexPad(wa)), ethCall(c, '0xf44136a1' + hexPad(wa)), ethCall(c, '0x787a08a6'),
       ethCall(c, '0x008cc262' + hexPad(wa)), ethCall(c, '0x82328ffc'), ethCall(c, '0x0e15561a')]);
     try { gpls.penaltyBps = Number(BigInt(await ethCall(c, '0xecfad9fd'))); } catch(e){}
-    gpls.staked = BigInt(st); gpls.pending = word(pe, 0); gpls.unlockAt = Number(word(pe, 1)); gpls.burned = BigInt(tb); gpls.burnBps = Number(BigInt(bb)); gpls.cooldown = Number(BigInt(cd));
+    gpls.staked = BigInt(st); gpls.pending = word(pe, 0); gpls.unlockAt = Number(word(pe, 1)); gpls.cooldown = Number(BigInt(cd));
     gpls.earned = BigInt(er); gpls.rewardBps = Number(BigInt(rb)); gpls.totalRewards = BigInt(tr);
     S.gplsStaked = gpls.staked.toString();   // remembered for offline play
   } catch (e) { /* keep the last values */ }
@@ -1501,9 +1501,7 @@ function gplsSection(){
     ${packs ? `<div class="desc" style="margin:8px 0 2px;font-weight:600">Coin packs & boosts</div>${packs}${boughtHeld() >= 1 ? `<div class="note">${fmt(boughtHeld())} of your bought coins are left out of rankings right now. This fades to zero 24 hours after each purchase.</div>` : ''}` : ''}
     <div class="btns"><a class="btn sm" href="${esc(gpls.cfg.buy_url)}" target="_blank" rel="noopener">Get GPLS</a><button class="btn sm ghost" data-act="gplsRefresh">Refresh</button><button class="btn sm ghost" data-act="gplsAbout">About GPLS</button></div>
     ${gpls.busy ? `<div class="desc">${esc(gpls.msg)}</div>` : gpls.msg ? `<div class="desc">${esc(gpls.msg)}</div>` : ''}
-    ${gpls.burnBps != null ? `<div class="kv" style="margin-top:6px"><span>🔥 Burned on every purchase</span><span>${(gpls.burnBps/100).toFixed(gpls.burnBps % 100 ? 1 : 0)}%</span></div>` : ''}
-    ${gpls.burned != null ? `<div class="kv"><span>🔥 GPLS burned by players</span><span>${fmtGpls(gpls.burned)}</span></div>` : ''}
-    <div class="note" style="margin-top:6px">${gpls.cfg.checkout ? `Each payment is split on-chain: ${gpls.burnBps != null ? (gpls.burnBps/100) + '% is burned forever, ' : 'part is burned, '}${gpls.rewardBps ? (gpls.rewardBps/100) + '% goes to GPLS stakers, ' : ''}the rest to the game treasury.` : 'Payments go to the game treasury.'} Items unlock after PulseChain confirms them. Purchases are final. GPLS is a volatile token with no promised value; not financial advice.</div>
+    <div class="note" style="margin-top:6px">${gpls.cfg.checkout ? `Each payment is split on-chain: ${gpls.rewardBps ? (gpls.rewardBps/100) + '% goes to GPLS stakers, the rest' : 'it all goes'} to the game treasury.` : 'Payments go to the game treasury.'} Items unlock after PulseChain confirms them. Purchases are final. GPLS is a volatile token with no promised value; not financial advice.</div>
   </div></div>${stakeSection()}`;
 }
 const coolText = () => gpls.cooldown == null ? 'cooldown' : gpls.cooldown < 172800 ? Math.round(gpls.cooldown / 3600) + '-hour' : Math.round(gpls.cooldown / 86400) + '-day';
