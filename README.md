@@ -20,7 +20,7 @@ A 3D isometric idle/tycoon game about running a staking company on a PulseChain-
 
 - **Staking:** 32M stake = 1 validator, each needs a node. Own stake + staker delegation + whale.
 - **Commission slider** trades profit per staker against how fast stakers arrive.
-- **Rewards:** attestation each block, ~10% chance to propose a block for fees; 25% of fees burned (drives the in-game price).
+- **Rewards:** attestation each block, ~10% chance to propose a block for fees. Nothing is burned; the in-game market price moves with sentiment and events (bear market, meme-coin mania).
 - **Hardware:** 3 node tiers, upgrade/sell/repair, 4 room eras (Back Room → Multi-Region Campus).
 - **Power:** grid outages, UPS (30 blocks), diesel generator (fuel cost + smoke), solar (daytime savings), day/night cycle.
 - **Internet:** fibre cuts, 4G backup (patchy), satellite (solid, costs per block).
@@ -124,4 +124,4 @@ Open any company in the Network tab (or from the globe) and press **👀 Visit s
 
 ## No burn in the game
 
-The game contract doesn't burn GPLS. Liberty Launch already burns 1% of every buy and sell while GPLS is on its bonding curve (about 0.8% of supply in a typical launch). That burn stops at graduation, which is when the game starts taking GPLS. After graduation anyone can still burn their own tokens with Liberty Launch's manual burn, so the treasury can hold one-off community burns if it ever wants to. The in-game "25% of fees burned" is part of the simulated chain (it drives the in-game market price), not GPLS.
+The game contract doesn't burn GPLS. Liberty Launch already burns 1% of every buy and sell while GPLS is on its bonding curve (about 0.8% of supply in a typical launch). That burn stops at graduation, which is when the game starts taking GPLS. After graduation anyone can still burn their own tokens with Liberty Launch's manual burn, so the treasury can hold one-off community burns if it ever wants to. The simulated chain inside the game doesn't burn fees either.

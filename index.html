@@ -162,8 +162,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 const VSTAKE = 32_000_000;            // stake needed per validator (mirrors PulseChain's 32M PLS)
 const BASE_RATE = 0.0004;             // attestation reward per validator per block (fraction of 32M)
 const PROPOSE_CHANCE = 0.10;
-const PROPOSE_FEE = 0.002;            // proposer fees (fraction of 32M), boosted by mania
-const BURN_SHARE = 0.25;              // share of fees burned
+const PROPOSE_FEE = 0.0015;           // proposer fees (fraction of 32M), boosted by mania. No fee burn: same payout as the old 0.002 minus 25% burned
 const DAY_LEN = 240;                  // blocks per in-game day
 const UNBOND_BLOCKS = 60;
 const SAVE_KEY = 'vtycoon_save_v1';
@@ -280,7 +279,7 @@ function freshState(keep = {}){
     ups:false, upsCharge:30, generator:false, solar:false, backup4g:false, satellite:false,
     block:0, lifetime:0, forkPoints:keep.forkPoints||0, forks:keep.forks||0,
     badges:keep.badges||{}, stats:{ proposed:0, slashes:0, outagesSurvived:0, cleanBlocks:0 },
-    totalBurned:0, mood:1, ev:{}, nextEventAt:90, log:[], incomeEMA:0, unbonding:[],
+    mood:1, ev:{}, nextEventAt:90, log:[], incomeEMA:0, unbonding:[],
     season: keep.season || 1, seasonEnd: 3600,
     city: keep.city || null, dels:{}, guildId: keep.guildId || null, guildStake:0, world: keep.world || null,
     fac:{}, crac:0, upsLvl:1, farms:[], decor: keep.decor || defaultDecor(), decorOwned: keep.decorOwned || {},
@@ -327,7 +326,7 @@ const mktCost = () => Math.round(250_000 * Math.pow(2.1, S.marketing));
 const techCost = () => Math.round(600_000 * Math.pow(1.9, S.techs));
 const maxTechs = () => 2 + S.era*2 + (hasItem('crew_bunk') ? 1 : 0);
 const isDay = () => { const p = (S.block % DAY_LEN)/DAY_LEN; return p > 0.2 && p < 0.75; };
-const price = () => 0.00001 * (1 + S.totalBurned/5e9) * S.mood * (active('bear')?0.6:1) * (active('mania')?1.25:1);
+const price = () => 0.00001 * S.mood * (active('bear')?0.6:1) * (active('mania')?1.25:1);
 const boostActive = () => !!S && (S.boostUntil || 0) > Date.now();
 // Coins bought with GPLS don't count for rankings at first; the deduction fades out over 24 hours of real time,
 // so buying can't put you on top, but a buyer who keeps playing isn't stuck at the bottom forever. The server does the same.
@@ -482,12 +481,11 @@ function tick(){
     }
     if (ok){
       online++; reward += VSTAKE*BASE_RATE;
-      if (Math.random() < PROPOSE_CHANCE){ const f = VSTAKE*PROPOSE_FEE*feeMult; reward += f*(1-BURN_SHARE); fees += f; S.stats.proposed++; if (si >= 0) fx.flash(si); pulses.push({ id: si >= 0 ? 'me' : 'farm' + (-1 - si), kind:'me' }); }
+      if (Math.random() < PROPOSE_CHANCE){ const f = VSTAKE*PROPOSE_FEE*feeMult; reward += f; fees += f; S.stats.proposed++; if (si >= 0) fx.flash(si); pulses.push({ id: si >= 0 ? 'me' : 'farm' + (-1 - si), kind:'me' }); }
       if (si >= 0 && S.nodes[si].hot && Math.random() < 0.0015) slash(si);
     } else offline++;
   }
   S.nodes.forEach(n => { n.online = n.validating && n._off === 0; });
-  S.totalBurned += fees*BURN_SHARE;
 
   let income = 0;
   if (ts > 0 && reward > 0){
@@ -749,7 +747,7 @@ const GUILD_DEFS = [
 ];
 const STARTERS = [['Brooklyn Node Works','New York',8e6],['Bay Area Validators','San Francisco',25e6],['Lone Star Stake House','Austin',80e6],['Biscayne Uptime LLC','Miami',250e6],['Atlantic 369 Infra','Boston',900e6]];
 const RENAMES = { 'Garden City Nodes':['Brooklyn Node Works','New York'], 'Bonny Light Validators':['Bay Area Validators','San Francisco'], 'Harmattan Stake House':['Lone Star Stake House','Austin'], 'Delta Uptime Ltd':['Biscayne Uptime LLC','Miami'] };
-const UNIT_RATE = BASE_RATE + PROPOSE_CHANCE*PROPOSE_FEE*(1-BURN_SHARE);   // average reward per staked coin per block
+const UNIT_RATE = BASE_RATE + PROPOSE_CHANCE*PROPOSE_FEE;   // average reward per staked coin per block
 const GUILD_FOUND_COST = 5_000_000;
 const DELEGATE_EFF = 0.6;   // staking with someone else earns less than running your own validator
 const GUILD_EFF = 0.75;     // pooled guild validators share running costs between members
