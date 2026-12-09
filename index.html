@@ -1200,7 +1200,7 @@ const gplsEmpty = () => ({ penaltyBps:null, cfg:null, shop:[], owned:[], bal:nul
 const gpls = gplsEmpty();
 const gplsLive = () => !!(gpls.cfg && gpls.cfg.token && gpls.cfg.treasury);
 const gplsShopOpen = () => gplsLive() && !!gpls.cfg.shop_open;   // you open the shop once GPLS has a market price
-const coinRate = () => Math.max(0, +(gpls.cfg && gpls.cfg.coins_per_gpls) || 1);
+const coinRate = () => Math.max(0, +(gpls.cfg && gpls.cfg.coins_per_gpls) || 1000);
 const hexPad = h => h.replace(/^0x/, '').padStart(64, '0');
 function gplsUnits(x){ const [i, f = ''] = String(x).split('.'); return BigInt(i || '0') * 10n ** 18n + BigInt((f + '0'.repeat(18)).slice(0, 18) || '0'); }
 const fmtGpls = u => { const n = Number(u / 10n ** 12n) / 1e6; return n.toLocaleString('en-US', { maximumFractionDigits: n < 10 ? 4 : 2 }); };

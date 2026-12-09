@@ -1,8 +1,8 @@
 -- Validator Tycoon — 007: shop switch, buying coins with any amount of GPLS at a set rate, income boosts.
--- Bought coins never count for rankings. The shop stays closed until you open it after launch.
+-- Bought coins never count for rankings. The shop is open by default (it still needs the token and treasury set).
 alter table public.gpls_config
-  add column if not exists shop_open      boolean not null default false,   -- open after GPLS has a market price
-  add column if not exists coins_per_gpls numeric not null default 1 check (coins_per_gpls > 0);   -- 1 = 1 GPLS buys 1 coin
+  add column if not exists shop_open      boolean not null default true,    -- switch off to pause all GPLS sales
+  add column if not exists coins_per_gpls numeric not null default 1000 check (coins_per_gpls > 0);   -- 1000: 5,000 GPLS buys 5M coins
 alter table public.gpls_shop
   add column if not exists kind  text    not null default 'item' check (kind in ('item','coins','boost')),
   add column if not exists grant_amount numeric not null default 0 check (grant_amount >= 0);   -- hours of 2x income for 'boost'
