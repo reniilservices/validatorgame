@@ -622,7 +622,7 @@ const actions = {
   realUnlink(i){ realCall('unlink', { ids:[i] }); },
   realGuide(){ showRealGuide(); },
   gplsBuy(id){ gplsPay(id); }, gplsRefresh(){ gplsLoad(true); }, gplsAbout(){ showGplsAbout(); },
-  gplsStake(){ gplsStakeTx('stake'); }, gplsUnstake(){ gplsStakeTx('unstake'); }, gplsWithdraw(){ gplsStakeTx('withdraw'); },
+  gplsStake(){ gplsStakeTx('stake'); }, gplsUnstake(){ gplsStakeTx('unstake'); }, gplsWithdraw(){ gplsStakeTx('withdraw'); }, gplsClaim(){ gplsStakeTx('claim'); },
   async projNew(){ const name = (document.getElementById('pj_name')?.value || '').trim(); const g = guild(S.guildId);
     if (!g || !g.real) return; if (name.length < 3) return log('Give the project a name (3+ letters).', 'warn');
     const r = await online.sb.from('guild_projects').insert({ guild_id:g.uuid, name, operator_id:uid() });
@@ -1192,7 +1192,7 @@ function projectsSection(g){
    on-chain before granting the item. Token, treasury and prices live in Supabase
    (gpls_config / gpls_shop), so they can change without a new upload.
    ========================================================= */
-const gplsEmpty = () => ({ cfg:null, shop:[], owned:[], bal:null, staked:null, pending:null, unlockAt:0, burned:null, burnBps:null, cooldown:null, busy:false, msg:'', loadedAt:0 });
+const gplsEmpty = () => ({ cfg:null, shop:[], owned:[], bal:null, staked:null, pending:null, unlockAt:0, burned:null, burnBps:null, cooldown:null, earned:null, rewardBps:null, totalRewards:null, busy:false, msg:'', loadedAt:0 });
 const gpls = gplsEmpty();
 const gplsLive = () => !!(gpls.cfg && gpls.cfg.token && gpls.cfg.treasury);
 const hexPad = h => h.replace(/^0x/, '').padStart(64, '0');
@@ -1210,8 +1210,10 @@ async function gplsBalance(){
   try { gpls.bal = BigInt(await ethCall(gpls.cfg.token, '0x70a08231' + hexPad(wa))); } catch (e) { gpls.bal = null; }
   const c = gpls.cfg.checkout; if (!c) return;
   try {
-    const [st, pe, tb, bb, cd] = await Promise.all([ethCall(c, '0xaf500ba3' + hexPad(wa)), ethCall(c, '0xf44136a1' + hexPad(wa)), ethCall(c, '0xd89135cd'), ethCall(c, '0x53deb3d6'), ethCall(c, '0x787a08a6')]);
+    const [st, pe, tb, bb, cd, er, rb, tr] = await Promise.all([ethCall(c, '0xaf500ba3' + hexPad(wa)), ethCall(c, '0xf44136a1' + hexPad(wa)), ethCall(c, '0xd89135cd'), ethCall(c, '0x53deb3d6'), ethCall(c, '0x787a08a6'),
+      ethCall(c, '0x008cc262' + hexPad(wa)), ethCall(c, '0x82328ffc'), ethCall(c, '0x0e15561a')]);
     gpls.staked = BigInt(st); gpls.pending = word(pe, 0); gpls.unlockAt = Number(word(pe, 1)); gpls.burned = BigInt(tb); gpls.burnBps = Number(BigInt(bb)); gpls.cooldown = Number(BigInt(cd));
+    gpls.earned = BigInt(er); gpls.rewardBps = Number(BigInt(rb)); gpls.totalRewards = BigInt(tr);
     S.gplsStaked = gpls.staked.toString();   // remembered for offline play
   } catch (e) { /* keep the last values */ }
 }
@@ -1246,7 +1248,8 @@ async function gplsStakeTx(kind){
   if (!gplsLive() || !gpls.cfg.checkout || gpls.busy) return;
   const wa = walletOfUser(online.user); if (!wa) return showAuth();
   let units = 0n;
-  if (kind !== 'withdraw'){
+  if (kind === 'claim' && !(gpls.earned > 0n)) return log('No GPLS rewards to claim yet.', 'warn');
+  if (kind !== 'withdraw' && kind !== 'claim'){
     const v = parseFloat((document.getElementById('gs_amt')?.value || '').replace(/[, ]/g, ''));
     if (!(v > 0)) return log('Enter an amount of GPLS.', 'warn');
     units = gplsUnits(String(v));
@@ -1258,10 +1261,11 @@ async function gplsStakeTx(kind){
     const prov = await walletForPayments(); await switchChain(prov, '0x171');
     if (kind === 'stake') await ensureAllowance(prov, wa, units);
     gpls.msg = 'Confirm in your wallet…'; render(true);
-    const data = kind === 'stake' ? '0xa694fc3a' + hexPad(units.toString(16)) : kind === 'unstake' ? '0x23095721' + hexPad(units.toString(16)) : '0x3ccfd60b';
+    const data = kind === 'stake' ? '0xa694fc3a' + hexPad(units.toString(16)) : kind === 'unstake' ? '0x23095721' + hexPad(units.toString(16)) : kind === 'claim' ? '0x4e71d92d' : '0x3ccfd60b';
     const tx = await prov.request({ method:'eth_sendTransaction', params:[{ from:wa, to:gpls.cfg.checkout, value:'0x0', data, gas:'0x493e0' }] });
-    await waitReceipt(tx, kind === 'stake' ? 'stake' : kind === 'unstake' ? 'unstake request' : 'withdrawal');
-    gpls.msg = kind === 'stake' ? `Staked ${fmtGpls(units)} GPLS.` : kind === 'unstake' ? `Unstaking ${fmtGpls(units)} GPLS. You can withdraw it after the cooldown.` : 'GPLS returned to your wallet.';
+    const claimed = gpls.earned;
+    await waitReceipt(tx, kind === 'stake' ? 'stake' : kind === 'unstake' ? 'unstake request' : kind === 'claim' ? 'claim' : 'withdrawal');
+    gpls.msg = kind === 'stake' ? `Staked ${fmtGpls(units)} GPLS.` : kind === 'unstake' ? `Unstaking ${fmtGpls(units)} GPLS. You can withdraw it after the cooldown.` : kind === 'claim' ? `Claimed ${claimed != null ? fmtGpls(claimed) + ' ' : ''}GPLS rewards.` : 'GPLS returned to your wallet.';
     log('🔒 ' + gpls.msg, 'good');
     await gplsBalance();
   } catch (e) {
@@ -1348,7 +1352,8 @@ function showGplsAbout(){
   const c = gpls.cfg || {};
   showModal(`<h2>GPLS</h2>
     <p>GPLS is Validator Tycoon's token on PulseChain. It was launched on Liberty Launch: no presale and no team allocation, and it trades on LibertySwap once it graduates.</p>
-    <p><b>Spend it</b> on items in this tab. Payments go to the game treasury and are checked on PulseChain before the item unlocks.</p>
+    <p><b>Spend it</b> on CEOs and premium items in the Company tab. Every payment is checked on PulseChain before the item unlocks.</p>
+    <p><b>Stake it</b> for an in-game income boost and a share of the reward pool, which is filled only by player purchases.</p>
     ${+c.season_prize_gpls > 0 ? `<p><b>Earn it:</b> the top companies each season share <b>${fmt(+c.season_prize_gpls)} GPLS</b> from the treasury.</p>` : ''}
     <p class="note">GPLS is a volatile crypto token. Its price can fall to zero, and nothing in the game promises any value or return. Purchases are final. In-game coins are separate and have no real-world value. This is not financial advice. Validator Tycoon is not affiliated with LibertySwap or PulseChain.</p>
     ${c.token ? `<p class="note">Token: <span class="mono">${esc(c.token)}</span></p>` : ''}
@@ -1368,7 +1373,7 @@ function gplsSection(){
     ${gpls.busy ? `<div class="desc">${esc(gpls.msg)}</div>` : gpls.msg ? `<div class="desc">${esc(gpls.msg)}</div>` : ''}
     ${gpls.burnBps != null ? `<div class="kv" style="margin-top:6px"><span>🔥 Burned on every purchase</span><span>${(gpls.burnBps/100).toFixed(gpls.burnBps % 100 ? 1 : 0)}%</span></div>` : ''}
     ${gpls.burned != null ? `<div class="kv"><span>🔥 GPLS burned by players</span><span>${fmtGpls(gpls.burned)}</span></div>` : ''}
-    <div class="note" style="margin-top:6px">${gpls.cfg.checkout ? 'Each payment is split on-chain: part is burned forever, the rest goes to the game treasury.' : 'Payments go to the game treasury.'} Items unlock after PulseChain confirms them. Purchases are final. GPLS is a volatile token with no promised value; not financial advice.</div>
+    <div class="note" style="margin-top:6px">${gpls.cfg.checkout ? `Each payment is split on-chain: ${gpls.burnBps != null ? (gpls.burnBps/100) + '% is burned forever, ' : 'part is burned, '}${gpls.rewardBps ? (gpls.rewardBps/100) + '% goes to GPLS stakers, ' : ''}the rest to the game treasury.` : 'Payments go to the game treasury.'} Items unlock after PulseChain confirms them. Purchases are final. GPLS is a volatile token with no promised value; not financial advice.</div>
   </div></div>${stakeSection()}`;
 }
 function stakeSection(){
@@ -1376,16 +1381,19 @@ function stakeSection(){
   const b = stakeBoost(), c = stakeCurve(), capAt = Math.pow(c.max / c.k, 2);
   const now = Date.now() / 1000, ready = gpls.pending > 0n && now >= gpls.unlockAt;
   const left = gpls.unlockAt > now ? Math.ceil((gpls.unlockAt - now) / 3600) : 0;
-  return `<div class="sec"><h3>🔒 Stake GPLS for game power</h3><div class="card">
+  const rw = gpls.rewardBps || 0;
+  return `<div class="sec"><h3>🔒 Stake GPLS</h3><div class="card">
     <div class="kv"><span>Staked</span><span>${gpls.staked == null ? '—' : fmtGpls(gpls.staked)} GPLS</span></div>
+    ${rw > 0 || (gpls.earned && gpls.earned > 0n) ? `<div class="kv"><span>🎁 Rewards earned</span><span>${gpls.earned == null ? '—' : fmtGpls(gpls.earned)} GPLS</span></div>` : ''}
     <div class="kv"><span>Income boost</span><span>${b > 0 ? '+' + b.toFixed(b < 10 ? 2 : 1) + '%' : 'none yet'}</span></div>
     ${gpls.pending > 0n ? `<div class="kv"><span>Unstaking</span><span>${fmtGpls(gpls.pending)} GPLS · ${ready ? 'ready' : left > 48 ? Math.ceil(left/24) + ' days left' : left + ' h left'}</span></div>` : ''}
     <div class="desc">Stake any amount. The boost grows with your stake, up to +${c.max}% at ${fmt(capAt)} GPLS: ${[100, 1000, 10000, 100000].map(g => `${fmt(g)} → +${boostFor(g).toFixed(1)}%`).join(' · ')}</div>
     <div class="btns"><input type="number" min="1" step="1" id="gs_amt" placeholder="GPLS" style="width:110px">
       <button class="btn sm" data-act="gplsStake" ${gpls.busy?'disabled':''}>Stake</button>
       <button class="btn sm ghost" data-act="gplsUnstake" ${gpls.busy||!gpls.staked?'disabled':''}>Unstake</button>
-      ${ready ? `<button class="btn sm" data-act="gplsWithdraw" ${gpls.busy?'disabled':''}>Withdraw ${fmtGpls(gpls.pending)}</button>` : ''}</div>
-    <div class="note" style="margin-top:6px">Staked GPLS stays yours and is locked in the game contract. It boosts your in-game income and pays no GPLS rewards. Unstaking takes ${gpls.cooldown != null ? Math.round(gpls.cooldown / 86400) + ' days' : 'a cooldown'} before you can withdraw.</div>
+      ${ready ? `<button class="btn sm" data-act="gplsWithdraw" ${gpls.busy?'disabled':''}>Withdraw ${fmtGpls(gpls.pending)}</button>` : ''}
+      ${gpls.earned && gpls.earned > 0n ? `<button class="btn sm" data-act="gplsClaim" ${gpls.busy?'disabled':''}>Claim ${fmtGpls(gpls.earned)}</button>` : ''}</div>
+    <div class="note" style="margin-top:6px">Staked GPLS stays yours, locked in the game contract. It boosts your in-game income${rw > 0 ? ` and shares in a reward pool filled only by player purchases: ${(rw/100).toFixed(rw % 100 ? 1 : 0)}% of every GPLS purchase is split between stakers by stake size${gpls.totalRewards ? ` (${fmtGpls(gpls.totalRewards)} GPLS shared so far)` : ''}. There is no fixed rate: rewards depend on what players buy and can be zero` : ''}. Unstaking takes ${gpls.cooldown != null ? Math.round(gpls.cooldown / 86400) + ' days' : 'a cooldown'} before you can withdraw; GPLS waiting to be withdrawn doesn't earn.</div>
   </div></div>`;
 }
 function ceoSection(){

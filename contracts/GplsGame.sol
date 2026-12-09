@@ -5,13 +5,14 @@ pragma solidity ^0.8.24;
  * Validator Tycoon — GPLS game contract (checkout + staking lock).
  *
  * 1. Checkout: players pay for in-game items in GPLS. Each payment is split on-chain: `burnBps` goes to the dead address
- *    (burned forever) and the rest to the treasury. A Purchase event records who bought what, so the game server can
- *    verify it. The contract never keeps payment GPLS.
- * 2. Staking lock: players lock GPLS to get in-game power (income boost). Staking pays NO rewards: you always get back
- *    exactly what you locked, after a cooldown. Nobody — not even the owner — can move staked GPLS.
+ *    (burned forever), `rewardBps` goes to the stakers' reward pool, and the rest to the treasury. A Purchase event
+ *    records who bought what, so the game server can verify it.
+ * 2. Staking: players lock GPLS for in-game power (income boost) and a pro-rata share of the reward pool, which is
+ *    filled ONLY by player purchases (no minting, no promised rate: if nobody buys, nobody earns). Locked GPLS always
+ *    comes back in full after a cooldown. GPLS in the unstake queue no longer earns.
  *
- * Owner can only: change the treasury, change the burn share, change the unstake cooldown (max 30 days, applies to new
- * requests), and hand over ownership. Owner cannot touch staked GPLS or pause withdrawals.
+ * Owner can only: change the treasury, the burn share, the stakers' share (max 50%), the unstake cooldown (max 30 days,
+ * applies to new requests), and hand over ownership. Owner cannot touch staked GPLS, rewards, or pause withdrawals.
  */
 interface IERC20 {
     function transfer(address to, uint256 amount) external returns (bool);
@@ -26,7 +27,9 @@ contract GplsGame {
     address public owner;
     address public pendingOwner;
     address public treasury;
-    uint256 public burnBps;            // share of each purchase burned, in basis points (2500 = 25%)
+    uint256 public constant MAX_REWARD_BPS = 5_000;
+    uint256 public burnBps;            // share of each purchase burned, in basis points (500 = 5%)
+    uint256 public rewardBps;          // share of each purchase paid to stakers (1000 = 10%)
     uint256 public cooldown;           // unstake waiting time
 
     uint256 public totalBurned;
@@ -36,9 +39,18 @@ contract GplsGame {
     struct Pending { uint128 amount; uint64 unlockAt; }
     mapping(address => Pending) public pendingOf;
 
+    // reward pool (MasterChef-style accumulator): rewards per staked GPLS, scaled by 1e18
+    uint256 public accRewardPerToken;
+    uint256 public totalRewards;
+    mapping(address => uint256) public rewardDebt;
+    mapping(address => uint256) public unclaimed;
+
     uint256 private locked = 1;
 
     event Purchase(address indexed player, bytes32 indexed item, uint256 amount, uint256 burned);
+    event RewardAdded(uint256 amount, uint256 totalStaked);
+    event RewardClaimed(address indexed player, uint256 amount);
+    event RewardShareChanged(uint256 bps);
     event Staked(address indexed player, uint256 amount, uint256 total);
     event UnstakeRequested(address indexed player, uint256 amount, uint256 unlockAt);
     event Withdrawn(address indexed player, uint256 amount);
@@ -50,10 +62,10 @@ contract GplsGame {
     modifier onlyOwner() { require(msg.sender == owner, "owner only"); _; }
     modifier nonReentrant() { require(locked == 1, "reentrant"); locked = 2; _; locked = 1; }
 
-    constructor(address gpls_, address treasury_, uint256 burnBps_, uint256 cooldown_) {
+    constructor(address gpls_, address treasury_, uint256 burnBps_, uint256 rewardBps_, uint256 cooldown_) {
         require(gpls_ != address(0) && treasury_ != address(0), "zero address");
-        require(burnBps_ <= 10_000 && cooldown_ <= MAX_COOLDOWN, "bad params");
-        gpls = IERC20(gpls_); owner = msg.sender; treasury = treasury_; burnBps = burnBps_; cooldown = cooldown_;
+        require(rewardBps_ <= MAX_REWARD_BPS && burnBps_ + rewardBps_ <= 10_000 && cooldown_ <= MAX_COOLDOWN, "bad params");
+        gpls = IERC20(gpls_); owner = msg.sender; treasury = treasury_; burnBps = burnBps_; rewardBps = rewardBps_; cooldown = cooldown_;
     }
 
     // ------------------------------------------------------------ checkout
@@ -61,24 +73,36 @@ contract GplsGame {
     function pay(bytes32 item, uint256 amount) external nonReentrant {
         require(amount > 0, "zero amount");
         uint256 burned = amount * burnBps / 10_000;
+        uint256 reward = totalStaked > 0 ? amount * rewardBps / 10_000 : 0;   // nobody staked: that share goes to the treasury
+        uint256 toTreasury = amount - burned - reward;
         if (burned > 0) _pull(msg.sender, DEAD, burned);
-        if (amount > burned) _pull(msg.sender, treasury, amount - burned);
-        totalBurned += burned; totalToTreasury += amount - burned;
+        if (reward > 0) {
+            _pull(msg.sender, address(this), reward);
+            accRewardPerToken += reward * 1e18 / totalStaked;
+            totalRewards += reward;
+            emit RewardAdded(reward, totalStaked);
+        }
+        if (toTreasury > 0) _pull(msg.sender, treasury, toTreasury);
+        totalBurned += burned; totalToTreasury += toTreasury;
         emit Purchase(msg.sender, item, amount, burned);
     }
 
     // ------------------------------------------------------------ staking lock (no rewards)
     function stake(uint256 amount) external nonReentrant {
         require(amount > 0, "zero amount");
+        _settle(msg.sender);
         _pull(msg.sender, address(this), amount);
         stakedOf[msg.sender] += amount; totalStaked += amount;
+        rewardDebt[msg.sender] = stakedOf[msg.sender] * accRewardPerToken / 1e18;
         emit Staked(msg.sender, amount, stakedOf[msg.sender]);
     }
 
     /// @notice Starts the cooldown for `amount`. Adding to an existing request restarts its cooldown.
     function requestUnstake(uint256 amount) external nonReentrant {
         require(amount > 0 && amount <= stakedOf[msg.sender], "bad amount");
+        _settle(msg.sender);
         stakedOf[msg.sender] -= amount; totalStaked -= amount;
+        rewardDebt[msg.sender] = stakedOf[msg.sender] * accRewardPerToken / 1e18;
         Pending storage p = pendingOf[msg.sender];
         uint256 total = uint256(p.amount) + amount;
         require(total <= type(uint128).max, "too large");
@@ -96,9 +120,28 @@ contract GplsGame {
         emit Withdrawn(msg.sender, p.amount);
     }
 
+    /// @notice GPLS rewards waiting for `who` (from the purchase-funded pool).
+    function earned(address who) public view returns (uint256) {
+        return unclaimed[who] + stakedOf[who] * accRewardPerToken / 1e18 - rewardDebt[who];
+    }
+    function claim() external nonReentrant {
+        _settle(msg.sender);
+        rewardDebt[msg.sender] = stakedOf[msg.sender] * accRewardPerToken / 1e18;
+        uint256 amt = unclaimed[msg.sender];
+        require(amt > 0, "nothing to claim");
+        unclaimed[msg.sender] = 0;
+        require(gpls.transfer(msg.sender, amt), "transfer failed");
+        emit RewardClaimed(msg.sender, amt);
+    }
+    function _settle(address who) private {
+        uint256 owed = stakedOf[who] * accRewardPerToken / 1e18 - rewardDebt[who];
+        if (owed > 0) unclaimed[who] += owed;
+    }
+
     // ------------------------------------------------------------ owner
     function setTreasury(address t) external onlyOwner { require(t != address(0), "zero"); treasury = t; emit TreasuryChanged(t); }
-    function setBurnBps(uint256 bps) external onlyOwner { require(bps <= 10_000, "max 100%"); burnBps = bps; emit BurnChanged(bps); }
+    function setBurnBps(uint256 bps) external onlyOwner { require(bps + rewardBps <= 10_000, "over 100%"); burnBps = bps; emit BurnChanged(bps); }
+    function setRewardBps(uint256 bps) external onlyOwner { require(bps <= MAX_REWARD_BPS && bps + burnBps <= 10_000, "bad share"); rewardBps = bps; emit RewardShareChanged(bps); }
     function setCooldown(uint256 secs) external onlyOwner { require(secs <= MAX_COOLDOWN, "max 30 days"); cooldown = secs; emit CooldownChanged(secs); }
     function transferOwnership(address next) external onlyOwner { pendingOwner = next; }
     function acceptOwnership() external { require(msg.sender == pendingOwner, "not pending"); owner = msg.sender; pendingOwner = address(0); emit OwnerChanged(msg.sender); }
