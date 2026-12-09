@@ -53,6 +53,7 @@ Deno.serve(async (req) => {
   let body: any = {};
   try { body = await req.json(); } catch { /* empty */ }
   const owned = async () => ((await admin.from('gpls_purchases').select('item_id, tx_hash, created_at').eq('player_id', user.id)).data || []);
+  // one-time items can only be bought once; coin packs and boosts can be bought again
 
   if (body.action !== 'verify') return json({ ok: true, items: await owned() });
 
@@ -60,11 +61,13 @@ Deno.serve(async (req) => {
   if (!/^0x[0-9a-f]{64}$/.test(tx)) return json({ ok: false, reason: 'Bad transaction hash.' }, 400);
   const [{ data: cfg }, { data: item }, { data: used }] = await Promise.all([
     admin.from('gpls_config').select('token, treasury, checkout').eq('id', 1).maybeSingle(),
-    admin.from('gpls_shop').select('id, price_gpls, active').eq('id', itemId).maybeSingle(),
+    admin.from('gpls_shop').select('id, price_gpls, active, kind').eq('id', itemId).maybeSingle(),
     admin.from('gpls_purchases').select('player_id, item_id').eq('tx_hash', tx).maybeSingle(),
   ]);
   if (!cfg?.token || !cfg?.treasury) return json({ ok: false, reason: 'GPLS payments are not switched on yet.' }, 409);
   if (!item || !item.active) return json({ ok: false, reason: 'That item is not for sale.' }, 404);
+  if (!used && (item.kind ?? 'item') === 'item' && (await owned()).some(r => r.item_id === item.id))
+    return json({ ok: false, reason: 'You already own that item.', items: await owned() }, 409);
   if (used) {
     const same = used.player_id === user.id && used.item_id === itemId;   // a retry of the same purchase
     return json({ ok: same, reason: same ? 'Already counted.' : 'That payment was already used.', items: await owned() }, same ? 200 : 409);

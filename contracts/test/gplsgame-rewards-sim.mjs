@@ -14,7 +14,7 @@ const G = out.contracts['G.sol'].GplsGame, T = out.contracts['T.sol'].Tok;
 const g = ganache.provider({ chain:{ chainId:943 }, wallet:{ totalAccounts:6, defaultBalance:1e6 }, logging:{ quiet:true } });
 const pr = new ethers.BrowserProvider(g); const [own, P, Q, B, TR, R] = await Promise.all([0,1,2,3,4,5].map(i=>pr.getSigner(i)));
 const tk = await new ethers.ContractFactory(T.abi, T.evm.bytecode.object, own).deploy(); await tk.waitForDeployment();
-const game = await new ethers.ContractFactory(G.abi, G.evm.bytecode.object, own).deploy(await tk.getAddress(), TR.address, 500, 1000, 7*86400); await game.waitForDeployment();
+const game = await new ethers.ContractFactory(G.abi, G.evm.bytecode.object, own).deploy(await tk.getAddress(), TR.address, 500, 1000, 500, 86400); await game.waitForDeployment();
 const GA = await game.getAddress(), E = 10n**18n, f = x => Number(ethers.formatEther(x)).toLocaleString('en-US', { maximumFractionDigits:4 }), GAS = { gasLimit: 400000 };
 for (const [s, n] of [[P, 100000n], [Q, 50000n], [B, 100000n], [R, 10000n]]) await (await tk.transfer(s.address, n*E)).wait();
 const item = ethers.encodeBytes32String('founder_pack');
@@ -42,9 +42,17 @@ console.log('Q claimed', f((await tk.balanceOf(Q.address)) - qb), '| Q earned no
 try { await (await game.connect(Q).claim(GAS)).wait(); console.log('FAIL: double claim'); } catch { console.log('nothing to claim twice: OK'); }
 // 6) full exit after cooldown: principal back in full, rewards still claimable
 await (await game.connect(R).requestUnstake(5000n*E, GAS)).wait();
-{ const b = await pr.send('eth_getBlockByNumber', ['latest', false]); await pr.send('evm_mine', [{ timestamp: parseInt(b.timestamp, 16) + 8*86400 }]); }
+{ const b = await pr.send('eth_getBlockByNumber', ['latest', false]); await pr.send('evm_mine', [{ timestamp: parseInt(b.timestamp, 16) + 86400 + 60 }]); }
 const rb = await tk.balanceOf(R.address); await (await game.connect(R).withdraw(GAS)).wait(); await (await game.connect(R).claim(GAS)).wait();
 console.log('R got back', f((await tk.balanceOf(R.address)) - rb), '(5,000 stake + rewards)');
+console.log(await solvent());
+// 6b) instant unstake: 5% penalty to treasury, no wait; rewards earned so far stay claimable
+await buy(B, 1000n);   // 100 to pool, P 10k and Q 5k staked → P +66.67, Q +33.33
+const pB = await tk.balanceOf(P.address), tB = await tk.balanceOf(TR.address), pE = await game.earned(P.address);
+await (await game.connect(P).instantUnstake(4000n*E, GAS)).wait();
+console.log('P instant-unstaked 4,000: got', f((await tk.balanceOf(P.address)) - pB), '| treasury +', f((await tk.balanceOf(TR.address)) - tB), '| earned kept', f(await game.earned(P.address)), '=', f(pE), '| still staked', f(await game.stakedOf(P.address)));
+try { await (await game.connect(P).instantUnstake(7000n*E, GAS)).wait(); console.log('FAIL: over-unstake'); } catch { console.log('cannot instant-unstake more than staked: OK'); }
+try { await (await game.setPenaltyBps(2500, GAS)).wait(); console.log('FAIL: penalty >20%'); } catch { console.log('penalty capped at 20%: OK'); }
 console.log(await solvent());
 // 7) owner limits
 try { await (await game.setRewardBps(6000, GAS)).wait(); console.log('FAIL: >50%'); } catch { console.log('stakers share capped at 50%: OK'); }

@@ -1,0 +1,62 @@
+-- Validator Tycoon — 007: repeatable GPLS purchases (coin packs, income boosts); bought coins never count for rankings.
+alter table public.gpls_shop
+  add column if not exists kind  text    not null default 'item' check (kind in ('item','coins','boost')),
+  add column if not exists grant_amount numeric not null default 0 check (grant_amount >= 0);   -- coins for 'coins', hours of 2x income for 'boost'
+
+-- consumables can be bought again and again; one-time items are checked by the gpls Edge Function
+alter table public.gpls_purchases drop constraint if exists gpls_purchases_player_id_item_id_key;
+create index if not exists gpls_purchases_player_item_idx on public.gpls_purchases(player_id, item_id);
+
+insert into public.gpls_shop (id, name, description, price_gpls, sort, kind, grant_amount) values
+  ('coins_s',  'Coin Pack S',        '5M in-game coins. Bought coins never count toward season rankings or prizes.',   500, 20, 'coins', 5000000),
+  ('coins_m',  'Coin Pack M',        '25M in-game coins. Bought coins never count toward season rankings or prizes.', 2000, 21, 'coins', 25000000),
+  ('coins_l',  'Coin Pack L',        '150M in-game coins. Bought coins never count toward season rankings or prizes.', 10000, 22, 'coins', 150000000),
+  ('boost_24h','Overclock 24h',      'Double block income for 24 hours of real time. Stacks by adding time.',          800, 30, 'boost', 24)
+on conflict (id) do nothing;
+
+-- Ranking net worth excludes coins bought with GPLS (verified purchases only).
+create or replace function public.submit_save(p_state jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  prev        public.saves%rowtype;
+  elapsed     numeric;
+  new_life    numeric := coalesce((p_state->>'lifetime')::numeric, 0);
+  new_ema     numeric := coalesce((p_state->>'incomeEMA')::numeric, 0);
+  bought      numeric := 0;
+  new_nw      numeric;
+  new_fp      int     := coalesce((p_state->>'forkPoints')::int, 0);
+  max_gain    numeric;
+begin
+  if auth.uid() is null then raise exception 'not signed in'; end if;
+  insert into public.players (id) values (auth.uid()) on conflict do nothing;
+
+  select coalesce(sum(s.grant_amount), 0) into bought
+    from public.gpls_purchases p join public.gpls_shop s on s.id = p.item_id
+   where p.player_id = auth.uid() and s.kind = 'coins';
+  new_nw := greatest(0, coalesce((p_state->>'coins')::numeric, 0) + coalesce((p_state->>'ownStake')::numeric, 0) - bought);
+
+  select * into prev from public.saves where player_id = auth.uid();
+  if found then
+    elapsed  := greatest(1, extract(epoch from now() - prev.updated_at));
+    -- 4x game speed, 2x income boost, generous headroom
+    max_gain := greatest(prev.income_ema, 50000) * 3 * elapsed * 4 * 2 + 5e6;
+    if new_life - prev.lifetime > max_gain then
+      return jsonb_build_object('ok', false, 'reason', 'progress too fast', 'state', prev.state);
+    end if;
+  end if;
+
+  insert into public.saves (player_id, state, net_worth, lifetime, income_ema, fork_points, updated_at)
+  values (auth.uid(), p_state, new_nw, new_life, new_ema, new_fp, now())
+  on conflict (player_id) do update set
+    state = excluded.state, net_worth = excluded.net_worth, lifetime = excluded.lifetime,
+    income_ema = excluded.income_ema, fork_points = excluded.fork_points, updated_at = now();
+
+  update public.players set net_worth = new_nw, fork_points = new_fp, last_seen = now() where id = auth.uid();
+  return jsonb_build_object('ok', true);
+end $$;
+revoke execute on function public.submit_save(jsonb) from public, anon;
+grant execute on function public.submit_save(jsonb) to authenticated;

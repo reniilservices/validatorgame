@@ -53,3 +53,11 @@ show('checkout: short', await call('jwtW', { action:'verify', tx:h(21), item:'ce
 show("checkout: other player's", await call('jwtW', { action:'verify', tx:h(22), item:'ceo_joe' }));
 show('checkout: event for other item', await call('jwtW', { action:'verify', tx:h(23), item:'ceo_joe' }));
 show('checkout: plain transfer', await call('jwtW', { action:'verify', tx:h(24), item:'ceo_joe' }));
+// ---- repeatable coin packs (plain-transfer mode)
+db.gpls_config[0].checkout = '';
+receipts[h(30)] = { status:'0x1', blockNumber:'0x30', logs:[ log(TOKEN, W, T, 500n*E) ] };
+receipts[h(31)] = { status:'0x1', blockNumber:'0x31', logs:[ log(TOKEN, W, T, 500n*E) ] };
+receipts[h(32)] = { status:'0x1', blockNumber:'0x32', logs:[ log(TOKEN, W, T, 1000n*E) ] };
+show('coin pack #1', await call('jwtW', { action:'verify', tx:h(30), item:'coins_s' }));
+show('coin pack #2 (repeat ok)', await call('jwtW', { action:'verify', tx:h(31), item:'coins_s' }));
+show('founder pack again (one-time)', await call('jwtW', { action:'verify', tx:h(32), item:'founder_pack' }));
