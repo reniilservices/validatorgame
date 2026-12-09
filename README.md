@@ -125,3 +125,11 @@ Open any company in the Network tab (or from the globe) and press **👀 Visit s
 ## No burn in the game
 
 The game contract doesn't burn GPLS. Liberty Launch already burns 1% of every buy and sell while GPLS is on its bonding curve (about 0.8% of supply in a typical launch). That burn stops at graduation, which is when the game starts taking GPLS. After graduation anyone can still burn their own tokens with Liberty Launch's manual burn, so the treasury can hold one-off community burns if it ever wants to. The simulated chain inside the game doesn't burn fees either.
+
+## Website layout
+
+- `/` is the landing page (`index.html`): trailer, features, CEOs, GPLS token info with calculators, live leaderboard and FAQ.
+- `/play` is the game (`play.html`). `vercel.json` turns on clean URLs, so `/play`, `/terms` and `/privacy` work without `.html`.
+- The landing page reads live data with the publishable key: `gpls_config` (token address, buy link, coin rate, staking boost), `gpls_shop` (prices), `world_companies` and `leaderboard`. Anything it can't read falls back to the built-in text.
+- When GPLS launches, set `gpls_config.token` (and `buy_url`) and the page switches from "Launching soon" to the contract address and a Buy button.
+- Images in `img/` and `trailer.mp4` (720p web cut) come from the trailer scripts.
