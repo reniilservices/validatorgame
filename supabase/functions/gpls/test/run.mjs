@@ -38,3 +38,18 @@ show('unknown item', await call('jwtW', { action:'verify', tx:h(6), item:'nope' 
 show('list', await call('jwtW', { action:'list' }));
 console.log('recorded:', JSON.stringify(db.gpls_purchases.map(p => [p.item_id, p.amount_gpls, p.block])));
 show('reuse tx for another item', await call('jwtW', { action:'verify', tx:h(1), item:'crew_bunk' }));
+// ---- checkout-contract mode
+const CHK = '0x' + '5c'.repeat(20), PUR = '0x9b429a8fe2296e0c55b003fb026b35c55fc68cea615f6fb9d533ec800634dd4b';
+const itemT = id => '0x' + Buffer.from(id).toString('hex').padEnd(64, '0');
+const plog = (who, id, units, burned) => ({ address:CHK, topics:[PUR, pad(who), itemT(id)], data:'0x' + units.toString(16).padStart(64,'0') + burned.toString(16).padStart(64,'0') });
+db.gpls_config[0].checkout = CHK; db.gpls_shop.push({ id:'ceo_suzie', price_gpls:1500, active:true }, { id:'ceo_joe', price_gpls:1500, active:true });
+receipts[h(20)] = { status:'0x1', blockNumber:'0x20', logs:[ plog(W, 'ceo_suzie', 1500n*E, 375n*E) ] };
+receipts[h(21)] = { status:'0x1', blockNumber:'0x21', logs:[ plog(W, 'ceo_joe', 1499n*E, 0n) ] };
+receipts[h(22)] = { status:'0x1', blockNumber:'0x22', logs:[ plog(OTHER, 'ceo_joe', 1500n*E, 0n) ] };
+receipts[h(23)] = { status:'0x1', blockNumber:'0x23', logs:[ plog(W, 'ceo_suzie', 1500n*E, 0n) ] };
+receipts[h(24)] = { status:'0x1', blockNumber:'0x24', logs:[ log(TOKEN, W, T, 5000n*E) ] };     // plain transfer no longer accepted in checkout mode
+show('checkout: valid CEO purchase', await call('jwtW', { action:'verify', tx:h(20), item:'ceo_suzie' }));
+show('checkout: short', await call('jwtW', { action:'verify', tx:h(21), item:'ceo_joe' }));
+show("checkout: other player's", await call('jwtW', { action:'verify', tx:h(22), item:'ceo_joe' }));
+show('checkout: event for other item', await call('jwtW', { action:'verify', tx:h(23), item:'ceo_joe' }));
+show('checkout: plain transfer', await call('jwtW', { action:'verify', tx:h(24), item:'ceo_joe' }));

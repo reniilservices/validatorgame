@@ -218,6 +218,17 @@ const DECOR = {
 const DECOR_PROPS = { sign:['Neon company sign',1_000_000,'Your company name glowing on the wall.'], plants:['Plants',150_000,'Potted plants by the door and in the corner.'], coffee:['Coffee corner',400_000,'Counter and coffee machine for tea breaks.'], trophy:['Trophy shelf',600_000,'A gold cup above the door for every badge you unlock.'] };
 const decorItem = (kind, key) => DECOR[kind].items.find(x => x[0] === key) || DECOR[kind].items[0];
 const hasItem = id => Array.isArray(S.gplsItems) && S.gplsItems.includes(id);   // GPLS shop items, verified on-chain by the server
+// CEOs: your first pick is free, every other CEO is bought with GPLS. Only the CEO at the desk uses their skill.
+const CEOS = {
+  martha:{ title:'Operations', skill:'Broken nodes are repaired twice as fast.' },
+  louise:{ title:'Community',  skill:'Attracts 15% more stakers.' },
+  joe:   { title:'Finance',    skill:'+5% block rewards.' },
+  suzie: { title:'Security',   skill:'Half as many hacks, DDoS attacks, break-ins and electrical fires.' },
+  bryce: { title:'Growth',     skill:'Servers and racks cost 10% less.' },
+  remy:  { title:'Uptime',     skill:'Grid outages and fiber cuts end 30% sooner.' },
+};
+const ceoOwned = k => !!S && (S.ceoFree === k || hasItem('ceo_' + k));
+const ceoSkill = k => !!S && S.ceo === k && ceoOwned(k);
 const defaultDecor = () => ({ floor:'tiles', wall:'violet', accent:'pink', rack:'default', light:'cool', props:{} });
 
 const BADGES = [
@@ -272,7 +283,7 @@ function freshState(keep = {}){
     season: keep.season || 1, seasonEnd: 3600,
     city: keep.city || null, dels:{}, guildId: keep.guildId || null, guildStake:0, world: keep.world || null,
     fac:{}, crac:0, upsLvl:1, farms:[], decor: keep.decor || defaultDecor(), decorOwned: keep.decorOwned || {},
-    lowGfx: keep.lowGfx || false, seenHelp: keep.seenHelp || false, ceo: keep.ceo || 'martha', lastSave: Date.now(),
+    lowGfx: keep.lowGfx || false, seenHelp: keep.seenHelp || false, ceo: keep.ceo || 'martha', ceoFree: keep.ceoFree ?? null, gplsItems: keep.gplsItems || [], lastSave: Date.now(),
   };
 }
 let S = freshState();
@@ -287,6 +298,7 @@ function load(){
     const raw = localStorage.getItem(SAVE_KEY); if (!raw) return null;
     const d = JSON.parse(raw); if (!d || d.v !== 1) return null;
     const base = freshState(); const merged = Object.assign(base, d);
+    if (d.ceoFree === undefined) merged.ceoFree = d.ceo || null;   // saves from before CEO skills keep their CEO free
     merged.nodes.forEach(n => { n.assigned = false; if (n.status === 'repairing') n.status = 'broken'; });
     return merged;
   } catch(e) { return null; }
@@ -307,7 +319,7 @@ const capacity = () => totalSlots() * VSTAKE;
 const farmUp = f => S.block >= (f.down||0) && !(S.world && S.world.cityDown && (S.world.cityDown[f.city]||0) > S.block);
 const upsCap = () => UPS_LEVELS[S.upsLvl||1].cap;
 const forkMult = () => 1 + 0.25*S.forkPoints;
-const nodePrice = t => Math.round(NODE_TYPES[t].cost * (active('bear') ? 0.5 : 1));
+const nodePrice = t => Math.round(NODE_TYPES[t].cost * (active('bear') ? 0.5 : 1) * (ceoSkill('bryce') ? 0.9 : 1));
 const coolCost = () => Math.round(300_000 * Math.pow(2.2, S.cooling));
 const mktCost = () => Math.round(250_000 * Math.pow(2.1, S.marketing));
 const techCost = () => Math.round(600_000 * Math.pow(1.9, S.techs));
@@ -321,10 +333,10 @@ function award(id){ if (S.badges[id]) return; S.badges[id] = true; const b = BAD
    EVENTS
    ========================================================= */
 const EVENTS = [
-  { id:'outage', w:3, ok:()=>true, start(){ const d=randi(20,60); S.ev.outage={until:S.block+d, dark:false, start:S.block}; log('⚡ Grid outage! The power is out.', 'bad');
+  { id:'outage', w:3, ok:()=>true, start(){ const d=Math.round(randi(20,60) * (ceoSkill('remy') ? 0.7 : 1)); S.ev.outage={until:S.block+d, dark:false, start:S.block}; log('⚡ Grid outage! The power is out.', 'bad');
       if (!S.fac.pdu && (S.ups || S.generator)){ let n = 0; S.nodes.forEach((x,i) => { if (x.status === 'ok' && Math.random() < 0.12){ x.status = 'broken'; n++; fx.spark(i); } });
         if (n) log(`⚡ The switch to backup power crashed ${n} node${n>1?'s':''}. Dual power feeds (A+B PDUs) prevent this.`, 'bad'); } } },
-  { id:'fibre', w:2, ok:()=>true, start(){ S.ev.fibre={until:S.block+randi(30,80)}; log('✂️ Fiber line cut down the street. Internet is down.', 'bad'); } },
+  { id:'fibre', w:2, ok:()=>true, start(){ S.ev.fibre={until:S.block+Math.round(randi(30,80) * (ceoSkill('remy') ? 0.7 : 1))}; log('✂️ Fiber line cut down the street. Internet is down.', 'bad'); } },
   { id:'mania', w:2, ok:()=>true, start(){ S.ev.mania={until:S.block+45}; log('🐸 Meme-coin mania! Network fees ×3.', 'good'); } },
   { id:'scare', w:1.5, ok:()=>S.deleg>0, start(){ const p = S.rep>80?0.05:0.15; const lost = S.deleg*p; S.deleg -= lost; S.ev.scare={until:S.block+10}; log(`🌉 Bridge exploit scare: stakers pulled ${fmt(lost)}.`, 'bad'); } },
   { id:'upgrade', w:1, ok:()=>S.nodes.length>=2 && !S.ev.upgrade && !S.outOfSync, start(){ S.ev.upgrade={until:S.block+60, deadline:S.block+60, start:S.block}; log('🛠️ Network upgrade! Patch your nodes within 60 blocks.', 'warn'); } },
@@ -339,8 +351,9 @@ function triggerRandomEvent(){
   const pool = EVENTS.filter(e => e.ok() && !active(e.id));
   S.nextEventAt = S.block + randi(70, 140);
   if (!pool.length) return;
-  let r = Math.random()*pool.reduce((a,e)=>a+e.w,0);
-  for (const e of pool){ r -= e.w; if (r <= 0){ e.start(); return; } }
+  const SEC = ['ddos','breakin','efire','hack'], wOf = e => e.w * (ceoSkill('suzie') && SEC.includes(e.id) ? 0.5 : 1);
+  let r = Math.random()*pool.reduce((a,e)=>a+wOf(e),0);
+  for (const e of pool){ r -= wOf(e); if (r <= 0){ e.start(); return; } }
 }
 
 function fire(reason){
@@ -445,7 +458,7 @@ function tick(){
   const k = Math.min(slots.length, Math.floor(ts / VSTAKE)); rt.k = k;
   const ddos = active('ddos') && !S.fac.ddos;
   const feeMult = active('mania') ? 3 : 1;
-  const mult = forkMult() * (liveBonus > 0 ? 1.1 : 1) * realMult();
+  const mult = forkMult() * (liveBonus > 0 ? 1.1 : 1) * realMult() * stakeMult() * (ceoSkill('joe') ? 1.05 : 1);
   if (liveBonus > 0) liveBonus--;
   let reward = 0, online = 0, offline = 0, fees = 0;
   for (let j = 0; j < k; j++){
@@ -486,7 +499,7 @@ function tick(){
 
   // stakers
   const free = Math.max(0, capacity() - totalStake());
-  const attract = (0.3 + S.rep/100) * (1 + S.marketing*0.35) * clamp(1.6 - S.commission*6, 0.1, 1.6);
+  const attract = (0.3 + S.rep/100) * (1 + S.marketing*0.35) * clamp(1.6 - S.commission*6, 0.1, 1.6) * (ceoSkill('louise') ? 1.15 : 1);
   S.deleg += Math.min(free, 150_000 * attract * (1 + totalSlots()*0.15));
   let out = 0; if (S.commission > 0.12) out += (S.commission - 0.12)*0.02; if (S.rep < 30) out += 0.002;
   S.deleg -= S.deleg*out;
@@ -555,7 +568,7 @@ const actions = {
   whaleYes(){ if (!S.pendingWhale) return closeModal(); if (capacity()-totalStake() < 2*VSTAKE){ log('Not enough free validator slots for the whale.', 'bad'); delete S.pendingWhale; return closeModal(); } S.whaleStake = 2*VSTAKE; S.ev.whale = {until:S.block+150, down:0, total:0}; delete S.pendingWhale; log('🐋 Whale accepted! Keep downtime under 2% for 150 blocks.', 'warn'); closeModal(); },
   whaleNo(){ delete S.pendingWhale; closeModal(); log('You turned the whale down.'); },
   fork(){ showModal(`<h2>Hard Fork?</h2><p>Fork the network and start a new world. You lose your coins, stake, hardware and room.</p><p>You keep your badges and gain <b>${forkGain()}</b> fork point(s). Each point gives +25% to all rewards, forever. You'll have ${S.forkPoints+forkGain()} in total.</p><div class="btns"><button class="btn" data-act="forkYes">Fork it</button><button class="btn ghost" data-act="closeModal">Not yet</button></div>`); },
-  forkYes(){ const g = forkGain(); if (g<=0) return closeModal(); const keep = { company:S.company, ceo:S.ceo, decor:S.decor, decorOwned:S.decorOwned, city:S.city, world:S.world, guildId:(S.guildId==='g_me'?'g_me':null), forkPoints:S.forkPoints+g, forks:S.forks+1, badges:S.badges, season:S.season, lowGfx:S.lowGfx, seenHelp:true }; S = freshState(keep); ensureWorld(); S.badges.forked = true; closeModal(); selected=-1; scene3.full(); log(`🍴 Hard Fork complete. ${S.forkPoints} fork points: ×${forkMult().toFixed(2)} rewards.`, 'good'); save(); render(true); },
+  forkYes(){ const g = forkGain(); if (g<=0) return closeModal(); const keep = { company:S.company, ceo:S.ceo, ceoFree:S.ceoFree, gplsItems:S.gplsItems, decor:S.decor, decorOwned:S.decorOwned, city:S.city, world:S.world, guildId:(S.guildId==='g_me'?'g_me':null), forkPoints:S.forkPoints+g, forks:S.forks+1, badges:S.badges, season:S.season, lowGfx:S.lowGfx, seenHelp:true }; S = freshState(keep); ensureWorld(); S.badges.forked = true; closeModal(); selected=-1; scene3.full(); log(`🍴 Hard Fork complete. ${S.forkPoints} fork points: ×${forkMult().toFixed(2)} rewards.`, 'good'); save(); render(true); },
   reset(){ showModal(`<h2>Reset everything?</h2><p>This wipes your save in this browser, including badges and fork points.</p><div class="btns"><button class="btn danger" data-act="resetYes">Wipe save</button><button class="btn ghost" data-act="closeModal">Cancel</button></div>`); },
   resetYes(){ try{ localStorage.removeItem(SAVE_KEY);}catch(e){} S = freshState({seenHelp:true}); ensureWorld(); closeModal(); selected=-1; scene3.full(); render(true); },
   world(){ if (!S.city){ tab = 'network'; log('🌍 Pick your city in the Network tab to appear on the map.', 'warn'); } globe.open(); },
@@ -609,6 +622,7 @@ const actions = {
   realUnlink(i){ realCall('unlink', { ids:[i] }); },
   realGuide(){ showRealGuide(); },
   gplsBuy(id){ gplsPay(id); }, gplsRefresh(){ gplsLoad(true); }, gplsAbout(){ showGplsAbout(); },
+  gplsStake(){ gplsStakeTx('stake'); }, gplsUnstake(){ gplsStakeTx('unstake'); }, gplsWithdraw(){ gplsStakeTx('withdraw'); },
   async projNew(){ const name = (document.getElementById('pj_name')?.value || '').trim(); const g = guild(S.guildId);
     if (!g || !g.real) return; if (name.length < 3) return log('Give the project a name (3+ letters).', 'warn');
     const r = await online.sb.from('guild_projects').insert({ guild_id:g.uuid, name, operator_id:uid() });
@@ -637,7 +651,13 @@ const actions = {
     if (!S.decorOwned[id]){ if (!spend(P[1])) return; S.decorOwned[id] = true; S.decor.props[a] = true; }
     else S.decor.props[a] = !S.decor.props[a];
     scene3.applyDecor(); },
-  ceo(a){ if (!scene3.CEO_CAST.includes(a)) return; S.ceo = a; scene3.spawnCEO(); log(`👔 ${scene3.NAMES[a]} now runs the company.`); },
+  ceo(a){ if (!scene3.CEO_CAST.includes(a)) return; const name = scene3.NAMES[a];
+    if (!ceoOwned(a)){
+      if (!S.ceoFree){ S.ceoFree = a; log(`👔 ${name} joins as your CEO. Your first CEO is free.`, 'good'); }
+      else if (gplsLive() && gpls.shop.some(x => x.id === 'ceo_' + a)) return gplsPay('ceo_' + a);
+      else return log(`👔 ${name} is hired with GPLS. ${online.user ? 'GPLS payments are not switched on yet.' : 'Sign in with a wallet to hire more CEOs.'}`, 'warn');
+    }
+    S.ceo = a; scene3.spawnCEO(); log(`👔 ${name} (${CEOS[a].title}) now runs the company.`); render(true); },
   rival(){ scene3.rivalVisits(); },
   lowgfx(){ S.lowGfx = !S.lowGfx; scene3.applyGfx(); render(true); },
   help(){ showHelp(); },
@@ -986,7 +1006,7 @@ async function afterSignIn(){
     const cloud = data && data.state;
     const localIsMine = !S.owner || S.owner === me || (online.carry && S.owner === online.carry);
     if (cloud && (!localIsMine || (cloud.lastSave || 0) > (S.lastSave || 0) || (cloud.lifetime || 0) > (S.lifetime || 0) * 1.05)){
-      S = Object.assign(freshState(), cloud);
+      S = Object.assign(freshState(), cloud); if (cloud.ceoFree === undefined) S.ceoFree = cloud.ceo || null;
       S.nodes.forEach(n => { n.assigned = false; if (n.status === 'repairing') n.status = 'broken'; });
       ensureWorld(); selected = -1; scene3.full(); log('☁️ Loaded your cloud save.', 'good');
     } else if (!localIsMine){
@@ -1172,7 +1192,7 @@ function projectsSection(g){
    on-chain before granting the item. Token, treasury and prices live in Supabase
    (gpls_config / gpls_shop), so they can change without a new upload.
    ========================================================= */
-const gplsEmpty = () => ({ cfg:null, shop:[], owned:[], bal:null, busy:false, msg:'', loadedAt:0 });
+const gplsEmpty = () => ({ cfg:null, shop:[], owned:[], bal:null, staked:null, pending:null, unlockAt:0, burned:null, burnBps:null, cooldown:null, busy:false, msg:'', loadedAt:0 });
 const gpls = gplsEmpty();
 const gplsLive = () => !!(gpls.cfg && gpls.cfg.token && gpls.cfg.treasury);
 const hexPad = h => h.replace(/^0x/, '').padStart(64, '0');
@@ -1183,17 +1203,77 @@ async function pulseRpc(method, params){
     body:JSON.stringify({ jsonrpc:'2.0', id:1, method, params }) }).then(r => r.json()), 12000);
   if (r.error) throw new Error(r.error.message || 'PulseChain RPC error'); return r.result;
 }
+const ethCall = async (to, data) => { const r = await pulseRpc('eth_call', [{ to, data }, 'latest']); return r && r !== '0x' ? r : '0x0'; };
+const word = (hex, i) => BigInt('0x' + (hex.replace(/^0x/, '').slice(i * 64, i * 64 + 64) || '0'));
 async function gplsBalance(){
   const wa = walletOfUser(online.user); if (!wa || !gpls.cfg || !gpls.cfg.token) return;
-  try { const r = await pulseRpc('eth_call', [{ to:gpls.cfg.token, data:'0x70a08231' + hexPad(wa) }, 'latest']); gpls.bal = BigInt(r && r !== '0x' ? r : '0x0'); }
-  catch (e) { gpls.bal = null; }
+  try { gpls.bal = BigInt(await ethCall(gpls.cfg.token, '0x70a08231' + hexPad(wa))); } catch (e) { gpls.bal = null; }
+  const c = gpls.cfg.checkout; if (!c) return;
+  try {
+    const [st, pe, tb, bb, cd] = await Promise.all([ethCall(c, '0xaf500ba3' + hexPad(wa)), ethCall(c, '0xf44136a1' + hexPad(wa)), ethCall(c, '0xd89135cd'), ethCall(c, '0x53deb3d6'), ethCall(c, '0x787a08a6')]);
+    gpls.staked = BigInt(st); gpls.pending = word(pe, 0); gpls.unlockAt = Number(word(pe, 1)); gpls.burned = BigInt(tb); gpls.burnBps = Number(BigInt(bb)); gpls.cooldown = Number(BigInt(cd));
+    S.gplsStaked = gpls.staked.toString();   // remembered for offline play
+  } catch (e) { /* keep the last values */ }
+}
+// In-game power from staked GPLS (staking pays no GPLS). Tiers come from the server.
+function stakeTier(){
+  const tiers = (gpls.cfg && Array.isArray(gpls.cfg.stake_tiers)) ? gpls.cfg.stake_tiers : [[1000,5],[10000,10],[50000,15],[250000,20]];
+  const st = gpls.staked != null ? gpls.staked : BigInt(S.gplsStaked || '0'); let best = null;
+  for (const t of tiers) if (st >= gplsUnits(t[0])) best = t; return best;
+}
+function stakeMult(){ if (!online.user) return 1; const t = stakeTier(); return t ? 1 + t[1] / 100 : 1; }
+async function waitReceipt(tx, what){
+  for (let i = 0; i < 60; i++){
+    try { const r = await pulseRpc('eth_getTransactionReceipt', [tx]); if (r){ if (r.status !== '0x1') throw new Error(`${what} failed on-chain.`); return r; } }
+    catch (e) { if (/failed on-chain/.test(e.message)) throw e; }
+    gpls.msg = `Waiting for PulseChain to confirm the ${what}…`; render(true);
+    await new Promise(r => setTimeout(r, 3000));
+  }
+  throw new Error(`The ${what} is taking long to confirm. Check your wallet, then press Refresh.`);
+}
+// approve the GplsGame contract for exactly `units` when needed (no unlimited approvals)
+async function ensureAllowance(prov, wa, units){
+  const c = gpls.cfg.checkout, cur = BigInt(await ethCall(gpls.cfg.token, '0xdd62ed3e' + hexPad(wa) + hexPad(c)));
+  if (cur >= units) return;
+  gpls.msg = 'Step 1 of 2: approve GPLS in your wallet…'; render(true);
+  const tx = await prov.request({ method:'eth_sendTransaction', params:[{ from:wa, to:gpls.cfg.token, value:'0x0', data:'0x095ea7b3' + hexPad(c) + hexPad(units.toString(16)) }] });
+  await waitReceipt(tx, 'approval');
+  gpls.msg = 'Step 2 of 2: confirm in your wallet…'; render(true);
+}
+const itemHex = id => [...new TextEncoder().encode(id)].map(b => b.toString(16).padStart(2, '0')).join('').padEnd(64, '0');
+async function gplsStakeTx(kind){
+  if (!gplsLive() || !gpls.cfg.checkout || gpls.busy) return;
+  const wa = walletOfUser(online.user); if (!wa) return showAuth();
+  let units = 0n;
+  if (kind !== 'withdraw'){
+    const v = parseFloat((document.getElementById('gs_amt')?.value || '').replace(/[, ]/g, ''));
+    if (!(v > 0)) return log('Enter an amount of GPLS.', 'warn');
+    units = gplsUnits(String(v));
+    if (kind === 'stake' && gpls.bal != null && units > gpls.bal) return log('You don\'t have that much GPLS in your wallet.', 'warn');
+    if (kind === 'unstake' && gpls.staked != null && units > gpls.staked) return log('You haven\'t staked that much.', 'warn');
+  }
+  gpls.busy = true; render(true);
+  try {
+    const prov = await walletForPayments(); await switchChain(prov, '0x171');
+    if (kind === 'stake') await ensureAllowance(prov, wa, units);
+    gpls.msg = 'Confirm in your wallet…'; render(true);
+    const data = kind === 'stake' ? '0xa694fc3a' + hexPad(units.toString(16)) : kind === 'unstake' ? '0x23095721' + hexPad(units.toString(16)) : '0x3ccfd60b';
+    const tx = await prov.request({ method:'eth_sendTransaction', params:[{ from:wa, to:gpls.cfg.checkout, value:'0x0', data, gas:'0x493e0' }] });
+    await waitReceipt(tx, kind === 'stake' ? 'stake' : kind === 'unstake' ? 'unstake request' : 'withdrawal');
+    gpls.msg = kind === 'stake' ? `Staked ${fmtGpls(units)} GPLS.` : kind === 'unstake' ? `Unstaking ${fmtGpls(units)} GPLS. You can withdraw it after the cooldown.` : 'GPLS returned to your wallet.';
+    log('🔒 ' + gpls.msg, 'good');
+    await gplsBalance();
+  } catch (e) {
+    gpls.msg = e && e.code === 4001 ? 'You cancelled in your wallet.' : (/transfer|locked|bonding|graduat/i.test(e.message || '') ? 'GPLS can\'t be moved yet: it unlocks when it graduates on Liberty Launch.' : (e.message || String(e)));
+    log('🔒 ' + gpls.msg, 'bad');
+  } finally { gpls.busy = false; render(true); }
 }
 async function gplsLoad(force = false){
   if (!online.sb || !online.user || (!force && Date.now() - gpls.loadedAt < 60_000)) return;
   gpls.loadedAt = Date.now();
   try {
     const [c, sh, own] = await Promise.all([
-      online.sb.from('gpls_config').select('token,treasury,buy_url,season_prize_gpls').eq('id', 1).maybeSingle(),
+      online.sb.from('gpls_config').select('token,treasury,buy_url,season_prize_gpls,checkout,stake_tiers').eq('id', 1).maybeSingle(),
       online.sb.from('gpls_shop').select('id,name,description,price_gpls,active,sort').eq('active', true).order('sort'),
       online.sb.from('gpls_purchases').select('item_id').eq('player_id', uid()),
     ]);
@@ -1232,7 +1312,11 @@ async function gplsPay(id){
   try {
     const prov = await walletForPayments();
     await switchChain(prov, '0x171');
-    tx = await prov.request({ method:'eth_sendTransaction', params:[{ from:wa, to:gpls.cfg.token, value:'0x0',
+    if (gpls.cfg.checkout){
+      await ensureAllowance(prov, wa, units);
+      tx = await prov.request({ method:'eth_sendTransaction', params:[{ from:wa, to:gpls.cfg.checkout, value:'0x0', gas:'0x493e0',
+        data:'0xd0ee4de0' + itemHex(id) + hexPad(units.toString(16)) }] });
+    } else tx = await prov.request({ method:'eth_sendTransaction', params:[{ from:wa, to:gpls.cfg.token, value:'0x0',
       data:'0xa9059cbb' + hexPad(gpls.cfg.treasury) + hexPad(units.toString(16)) }] });
     S.gplsPending = { tx, id }; save();
     log(`🪙 Paid ${fmtGpls(units)} GPLS for ${item.name}. Waiting for PulseChain to confirm…`, 'good');
@@ -1251,6 +1335,7 @@ async function gplsVerify(tx, id, tries = 24){
       d = data; if (error){ try { d = await error.context.json(); } catch(_){ d = { ok:false, reason:error.message }; } }
     } catch (e) { d = { ok:false, pending:true, reason:e.message }; }
     if (d && d.ok){ gpls.owned = (d.items || []).map(r => r.item_id); gplsApply(); S.gplsPending = null; save();
+      if (/^ceo_/.test(id)){ const k = id.slice(4); if (scene3.CEO_CAST.includes(k)){ S.ceo = k; scene3.spawnCEO(); } }
       const it = gpls.shop.find(x => x.id === id); gpls.msg = `${it ? it.name : 'Item'} unlocked. Thank you!`; log('🪙 ' + gpls.msg, 'good'); gplsBalance().then(() => render(true)); return true; }
     if (!d || !d.pending){ gpls.msg = (d && d.reason) || 'Could not verify the payment.'; log('🪙 ' + gpls.msg, 'bad'); if (!/already/i.test(gpls.msg)) S.gplsPending = null; return false; }
     gpls.msg = d.reason || 'Waiting for PulseChain…'; render(true);
@@ -1272,7 +1357,7 @@ function gplsSection(){
   if (!online.user || !gpls.cfg) return '';
   if (!gplsLive()) return `<div class="sec"><h3>🪙 GPLS</h3><div class="card"><div class="desc">GPLS, the game's PulseChain token, is coming. Spend it on Founder items, longer offline earnings and an extra crew slot.</div><div class="btns"><button class="btn sm ghost" data-act="gplsAbout">About GPLS</button></div></div></div>`;
   const wa = walletOfUser(online.user);
-  const rows = gpls.shop.map(it => { const own = hasItem(it.id), units = gplsUnits(it.price_gpls);
+  const rows = gpls.shop.filter(it => !/^ceo_/.test(it.id)).map(it => { const own = hasItem(it.id), units = gplsUnits(it.price_gpls);
     return `<div class="row"><div><div class="name">${esc(it.name)} ${own ? '<span class="tag good">OWNED</span>' : ''}</div><div class="desc">${esc(it.description)}</div></div>
       ${own ? '' : `<button class="btn sm" data-act="gplsBuy" data-arg="${esc(it.id)}" ${!wa || gpls.busy ? 'disabled' : ''}>${fmtGpls(units)} GPLS</button>`}</div>`; }).join('');
   return `<div class="sec"><h3>🪙 GPLS</h3><div class="card">
@@ -1280,8 +1365,39 @@ function gplsSection(){
     ${rows}
     <div class="btns"><a class="btn sm" href="${esc(gpls.cfg.buy_url)}" target="_blank" rel="noopener">Get GPLS</a><button class="btn sm ghost" data-act="gplsRefresh">Refresh</button><button class="btn sm ghost" data-act="gplsAbout">About GPLS</button></div>
     ${gpls.busy ? `<div class="desc">${esc(gpls.msg)}</div>` : gpls.msg ? `<div class="desc">${esc(gpls.msg)}</div>` : ''}
-    <div class="note" style="margin-top:6px">Payments go to the game treasury and unlock after PulseChain confirms them. Purchases are final. GPLS is a volatile token with no promised value; not financial advice.</div>
+    ${gpls.burnBps != null ? `<div class="kv" style="margin-top:6px"><span>🔥 Burned on every purchase</span><span>${(gpls.burnBps/100).toFixed(gpls.burnBps % 100 ? 1 : 0)}%</span></div>` : ''}
+    ${gpls.burned != null ? `<div class="kv"><span>🔥 GPLS burned by players</span><span>${fmtGpls(gpls.burned)}</span></div>` : ''}
+    <div class="note" style="margin-top:6px">${gpls.cfg.checkout ? 'Each payment is split on-chain: part is burned forever, the rest goes to the game treasury.' : 'Payments go to the game treasury.'} Items unlock after PulseChain confirms them. Purchases are final. GPLS is a volatile token with no promised value; not financial advice.</div>
+  </div></div>${stakeSection()}`;
+}
+function stakeSection(){
+  if (!gplsLive() || !gpls.cfg.checkout || !walletOfUser(online.user)) return '';
+  const t = stakeTier(), tiers = Array.isArray(gpls.cfg.stake_tiers) ? gpls.cfg.stake_tiers : [];
+  const now = Date.now() / 1000, ready = gpls.pending > 0n && now >= gpls.unlockAt;
+  const left = gpls.unlockAt > now ? Math.ceil((gpls.unlockAt - now) / 3600) : 0;
+  return `<div class="sec"><h3>🔒 Stake GPLS for game power</h3><div class="card">
+    <div class="kv"><span>Staked</span><span>${gpls.staked == null ? '—' : fmtGpls(gpls.staked)} GPLS</span></div>
+    <div class="kv"><span>Income boost</span><span>${t ? '+' + t[1] + '%' : 'none yet'}</span></div>
+    ${gpls.pending > 0n ? `<div class="kv"><span>Unstaking</span><span>${fmtGpls(gpls.pending)} GPLS · ${ready ? 'ready' : left > 48 ? Math.ceil(left/24) + ' days left' : left + ' h left'}</span></div>` : ''}
+    <div class="desc">${tiers.map(x => `${fmt(x[0])} GPLS → +${x[1]}%`).join(' · ')}</div>
+    <div class="btns"><input type="number" min="1" step="1" id="gs_amt" placeholder="GPLS" style="width:110px">
+      <button class="btn sm" data-act="gplsStake" ${gpls.busy?'disabled':''}>Stake</button>
+      <button class="btn sm ghost" data-act="gplsUnstake" ${gpls.busy||!gpls.staked?'disabled':''}>Unstake</button>
+      ${ready ? `<button class="btn sm" data-act="gplsWithdraw" ${gpls.busy?'disabled':''}>Withdraw ${fmtGpls(gpls.pending)}</button>` : ''}</div>
+    <div class="note" style="margin-top:6px">Staked GPLS stays yours and is locked in the game contract. It boosts your in-game income and pays no GPLS rewards. Unstaking takes ${gpls.cooldown != null ? Math.round(gpls.cooldown / 86400) + ' days' : 'a cooldown'} before you can withdraw.</div>
   </div></div>`;
+}
+function ceoSection(){
+  const cast = scene3.CEO_CAST, live = gplsLive();
+  const cards = cast.map(k => { const C = CEOS[k], own = ceoOwned(k), on = S.ceo === k, item = gpls.shop.find(x => x.id === 'ceo_' + k);
+    const btn = on && own ? '<span class="tag good">AT THE DESK</span>'
+      : own ? `<button class="btn sm ghost" data-act="ceo" data-arg="${k}">Put in charge</button>`
+      : !S.ceoFree ? `<button class="btn sm" data-act="ceo" data-arg="${k}">Hire free</button>`
+      : item && live ? `<button class="btn sm" data-act="ceo" data-arg="${k}" ${gpls.busy||!walletOfUser(online.user)?'disabled':''}>${fmtGpls(gplsUnits(item.price_gpls))} GPLS</button>`
+      : '<span class="tag">GPLS</span>';
+    return `<div class="row"><div><div class="name">${scene3.NAMES[k]} · ${C.title}${own ? '' : ' 🔒'}</div><div class="desc">${C.skill}</div></div>${btn}</div>`; }).join('');
+  return `<div class="sec"><h3>Your CEO</h3><div class="card">${cards}
+    <div class="note" style="margin-top:6px">${S.ceoFree ? 'Your first CEO was free. Hire more with GPLS and switch any time: only the CEO at the desk uses their skill.' : 'Pick your first CEO for free. More CEOs are hired with GPLS.'}</div></div></div>`;
 }
 
 /* =========================================================
@@ -1408,7 +1524,7 @@ function tabPower(){
 function tabStake(){
   const ts = totalStake(), k = rt.k, cap = capacity();
   const SL = totalSlots(); const nextPct = k >= SL ? 100 : ((ts % VSTAKE)/VSTAKE*100);
-  const attract = (0.3 + S.rep/100) * (1 + S.marketing*0.35) * clamp(1.6 - S.commission*6, 0.1, 1.6);
+  const attract = (0.3 + S.rep/100) * (1 + S.marketing*0.35) * clamp(1.6 - S.commission*6, 0.1, 1.6) * (ceoSkill('louise') ? 1.15 : 1);
   const ub = S.unbonding.map(u => `<div class="kv"><span>${fmt(u.amount)}</span><span>${u.at - S.block} blocks</span></div>`).join('');
   return `<div class="sec"><h3>Stake</h3><div class="card">
     <div class="kv"><span>Your stake</span><span>${fmt(S.ownStake)}</span></div>
@@ -1437,7 +1553,7 @@ function tabStake(){
     <div class="kv"><span>Costs this block</span><span>${fmt(rt.cost)}</span></div>
     <div class="kv"><span>Average net / block</span><span>${fmt(S.incomeEMA)}</span></div>
     <div class="kv"><span>Blocks proposed</span><span>${S.stats.proposed.toLocaleString()}</span></div>
-    <div class="kv"><span>Reward multiplier</span><span>×${(forkMult()*(liveBonus>0?1.1:1)*realMult()).toFixed(2)}</span></div>
+    <div class="kv"><span>Reward multiplier</span><span>×${(forkMult()*(liveBonus>0?1.1:1)*realMult()*stakeMult()*(ceoSkill('joe')?1.05:1)).toFixed(2)}</span></div>
   </div></div>`;
 }
 function accountSection(){
@@ -1463,7 +1579,7 @@ function tabCompany(){
   const gl = NET.guilds().slice().sort((a,b)=>guildTotal(b)-guildTotal(a)).slice(0,8).map((g,i)=>`<div class="lb ${S.guildId===g.id?'me':''}"><span>#${i+1} <span style="color:#${g.color.toString(16).padStart(6,'0')}">●</span> ${esc(g.name)}</span><span class="mono">${guildVals(g)} val · ${fmt(guildTotal(g))}</span></div>`).join('');
   const g = forkGain();
   return `${accountSection()}${gplsSection()}${mainnetSection()}<div class="sec"><h3>Company name</h3><input type="text" maxlength="28" value="${esc(S.company)}" data-input="name"></div>
-  <div class="sec"><h3>Your CEO (sits at the desk)</h3><div class="btns">${scene3.CEO_CAST.map(k=>`<button class="btn sm ${S.ceo===k?'':'ghost'}" data-act="ceo" data-arg="${k}">${scene3.NAMES[k]}</button>`).join('')}</div></div>
+  ${ceoSection()}
   <div class="sec"><h3>Season ${S.season} leaderboard · ends in ${S.seasonEnd - S.block} blocks</h3><div class="card">${lb}</div><div class="note">You're #${myRank+1} of ${full.length}. Ranked by net worth. ${online.user ? 'Everyone here is a real player.' : 'Other companies are computer-run. Sign in to compete with real players.'}</div></div>
   <div class="sec"><h3>Guild leaderboard</h3><div class="card">${gl}</div></div>
   <div class="sec"><h3>Hard Fork</h3><div class="card">
@@ -2035,7 +2151,7 @@ const scene3 = (() => {
   // Characters load lazily from chars/<key>.glb; clips from anims.bin. If they fail to load
   // (e.g. the page is opened without its asset files) the simple procedural figures are used instead.
   const TECH_CAST = ['pete','lewis','alex','elizabeth'];
-  const CEO_CAST = ['martha','louise','joe','suzie'];
+  const CEO_CAST = ['martha','louise','joe','suzie','bryce','remy'];
   const NAMES = { pete:'Bogdan', lewis:'Kwame', alex:'Diego', elizabeth:'Amara', martha:'Mei', louise:'Zainab', joe:'Daniel', suzie:'Priya', josh:'Maximus Vane', leonard:'Victor Crane', bryce:'Kai', remy:'Lars' };
   const gltfLoader = new GLTFLoader(); gltfLoader.setMeshoptDecoder(MeshoptDecoder);
   const modelCache = {}; let CLIPS = null, castOK = true;
@@ -2231,7 +2347,7 @@ const scene3 = (() => {
   function visitorWanders(){
     if (!S.nodes.length || npcs.filter(n => n.tag === 'visitor').length >= 2) return;
     const i = randi(0, S.nodes.length - 1), p = slotPos(i), dest = new THREE.Vector3(p.x, 0, p.z + 1.25);
-    spawnNPC(Math.random() < 0.5 ? 'bryce' : 'remy', [ { walk: fromDoor(dest) },
+    spawnNPC(S.ceo === 'bryce' ? 'remy' : S.ceo === 'remy' ? 'bryce' : Math.random() < 0.5 ? 'bryce' : 'remy', [ { walk: fromDoor(dest) },
       { anim: () => active('mania') ? 'samba' : 'point', face:Math.PI, dur:3 }, { anim: () => active('mania') ? 'samba' : 'think', face:Math.PI, dur:3 },
       { anim:'nod', face:Math.PI, dur:2 }, { walk:'exit' } ], { tag:'visitor' });
   }
@@ -2446,7 +2562,7 @@ const scene3 = (() => {
           walking = false;
           if (T.state === 'walking'){
             T.state = 'working'; T.g.rotation.y = Math.PI;
-            const n = S.nodes[T.target]; if (n && n.status === 'broken'){ n.status = 'repairing'; n.repairT = S.fac.noc ? 3 : 6; }
+            const n = S.nodes[T.target]; if (n && n.status === 'broken'){ n.status = 'repairing'; n.repairT = Math.ceil((S.fac.noc ? 3 : 6) * (ceoSkill('martha') ? 0.5 : 1)); }
           } else if (T.state === 'returning'){ T.state = 'idle'; T.g.rotation.y = -Math.PI/2 + 0.6; }
         }
       }
@@ -2694,6 +2810,7 @@ function setSpeed(x){ speed = x; clearInterval(timer); if (x > 0) timer = setInt
 
 function ensureWorld(){
   if (!S.world || !S.world.companies) S.world = makeWorld(); if (!S.dels) S.dels = {};
+  if (S.ceoFree === undefined) S.ceoFree = S.ceo || null;   // saves from before CEO skills: the CEO they chose stays free
   // migrate saves from before the city list changed
   const cityOf = n => CITIES.find(c => c[0] === n);
   if (S.city && !cityOf(S.city)){ S.city = null; setTimeout(() => log('📍 Your old city is no longer on the map. Pick a new one in the Network tab.', 'warn'), 500); }

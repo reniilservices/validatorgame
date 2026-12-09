@@ -6,6 +6,8 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const RPCS = ['https://rpc.pulsechain.com', 'https://pulsechain-rpc.publicnode.com'];
 const TRANSFER = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
+const PURCHASE = '0x9b429a8fe2296e0c55b003fb026b35c55fc68cea615f6fb9d533ec800634dd4b';   // GplsGame Purchase(address,bytes32,uint256,uint256)
+const itemTopic = (id: string) => '0x' + [...new TextEncoder().encode(id)].map(b => b.toString(16).padStart(2, '0')).join('').padEnd(64, '0');
 const cors = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
@@ -57,7 +59,7 @@ Deno.serve(async (req) => {
   const tx = String(body.tx || '').toLowerCase(), itemId = String(body.item || '');
   if (!/^0x[0-9a-f]{64}$/.test(tx)) return json({ ok: false, reason: 'Bad transaction hash.' }, 400);
   const [{ data: cfg }, { data: item }, { data: used }] = await Promise.all([
-    admin.from('gpls_config').select('token, treasury').eq('id', 1).maybeSingle(),
+    admin.from('gpls_config').select('token, treasury, checkout').eq('id', 1).maybeSingle(),
     admin.from('gpls_shop').select('id, price_gpls, active').eq('id', itemId).maybeSingle(),
     admin.from('gpls_purchases').select('player_id, item_id').eq('tx_hash', tx).maybeSingle(),
   ]);
@@ -74,11 +76,17 @@ Deno.serve(async (req) => {
   if (receipt.status !== '0x1') return json({ ok: false, reason: 'That transaction failed on-chain. No GPLS was spent.' }, 400);
 
   const need = toUnits(item.price_gpls);
-  const paid = (receipt.logs || []).filter((l: any) =>
-    String(l.address).toLowerCase() === cfg.token && l.topics?.[0] === TRANSFER &&
-    topicAddr(l.topics[1]) === addr && topicAddr(l.topics[2]) === cfg.treasury)
-    .reduce((a: bigint, l: any) => a + BigInt(l.data), 0n);
-  if (paid < need) return json({ ok: false, reason: paid === 0n ? 'No GPLS transfer from your wallet to the treasury in that transaction.' : 'The payment was less than the price.' }, 400);
+  // Via the GplsGame checkout contract (burn share + treasury share, one Purchase event per item),
+  // or a plain GPLS transfer to the treasury when no checkout contract is configured.
+  const logs = receipt.logs || [];
+  const paid = cfg.checkout
+    ? logs.filter((l: any) => String(l.address).toLowerCase() === cfg.checkout && l.topics?.[0] === PURCHASE &&
+        topicAddr(l.topics[1]) === addr && String(l.topics[2]).toLowerCase() === itemTopic(item.id))
+      .reduce((a: bigint, l: any) => a + BigInt('0x' + String(l.data).slice(2, 66)), 0n)
+    : logs.filter((l: any) => String(l.address).toLowerCase() === cfg.token && l.topics?.[0] === TRANSFER &&
+        topicAddr(l.topics[1]) === addr && topicAddr(l.topics[2]) === cfg.treasury)
+      .reduce((a: bigint, l: any) => a + BigInt(l.data), 0n);
+  if (paid < need) return json({ ok: false, reason: paid === 0n ? (cfg.checkout ? 'No GPLS purchase of that item from your wallet in that transaction.' : 'No GPLS transfer from your wallet to the treasury in that transaction.') : 'The payment was less than the price.' }, 400);
 
   const { error } = await admin.from('gpls_purchases').insert({
     tx_hash: tx, player_id: user.id, item_id: item.id, amount_gpls: (Number(paid / 10n ** 12n) / 1e6).toString(), block: parseInt(receipt.blockNumber, 16),
