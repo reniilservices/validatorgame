@@ -52,7 +52,7 @@ Deno.serve(async (req) => {
 
   let body: any = {};
   try { body = await req.json(); } catch { /* empty */ }
-  const owned = async () => ((await admin.from('gpls_purchases').select('item_id, tx_hash, created_at').eq('player_id', user.id)).data || []);
+  const owned = async () => ((await admin.from('gpls_purchases').select('item_id, tx_hash, coins_granted, created_at').eq('player_id', user.id)).data || []);
   // one-time items can only be bought once; coin packs and boosts can be bought again
 
   if (body.action !== 'verify') return json({ ok: true, items: await owned() });
@@ -60,12 +60,14 @@ Deno.serve(async (req) => {
   const tx = String(body.tx || '').toLowerCase(), itemId = String(body.item || '');
   if (!/^0x[0-9a-f]{64}$/.test(tx)) return json({ ok: false, reason: 'Bad transaction hash.' }, 400);
   const [{ data: cfg }, { data: item }, { data: used }] = await Promise.all([
-    admin.from('gpls_config').select('token, treasury, checkout').eq('id', 1).maybeSingle(),
+    admin.from('gpls_config').select('token, treasury, checkout, shop_open, coins_per_gpls').eq('id', 1).maybeSingle(),
     admin.from('gpls_shop').select('id, price_gpls, active, kind').eq('id', itemId).maybeSingle(),
     admin.from('gpls_purchases').select('player_id, item_id').eq('tx_hash', tx).maybeSingle(),
   ]);
   if (!cfg?.token || !cfg?.treasury) return json({ ok: false, reason: 'GPLS payments are not switched on yet.' }, 409);
   if (!item || !item.active) return json({ ok: false, reason: 'That item is not for sale.' }, 404);
+  // a payment made before the shop opened is still honoured if it is verified later; new sales need the shop open
+  if (!cfg.shop_open && !used) return json({ ok: false, reason: 'The GPLS shop opens after GPLS launches.' }, 409);
   if (!used && (item.kind ?? 'item') === 'item' && (await owned()).some(r => r.item_id === item.id))
     return json({ ok: false, reason: 'You already own that item.', items: await owned() }, 409);
   if (used) {
@@ -91,8 +93,10 @@ Deno.serve(async (req) => {
       .reduce((a: bigint, l: any) => a + BigInt(l.data), 0n);
   if (paid < need) return json({ ok: false, reason: paid === 0n ? (cfg.checkout ? 'No GPLS purchase of that item from your wallet in that transaction.' : 'No GPLS transfer from your wallet to the treasury in that transaction.') : 'The payment was less than the price.' }, 400);
 
+  const paidGpls = Number(paid / 10n ** 12n) / 1e6;
+  const coins = (item.kind ?? 'item') === 'coins' ? Math.floor(paidGpls * Number(cfg.coins_per_gpls || 1)) : 0;
   const { error } = await admin.from('gpls_purchases').insert({
-    tx_hash: tx, player_id: user.id, item_id: item.id, amount_gpls: (Number(paid / 10n ** 12n) / 1e6).toString(), block: parseInt(receipt.blockNumber, 16),
+    tx_hash: tx, player_id: user.id, item_id: item.id, amount_gpls: paidGpls.toString(), block: parseInt(receipt.blockNumber, 16), coins_granted: coins,
   });
   if (error) return json({ ok: false, reason: /unique|duplicate/i.test(error.message) ? 'You already own that item.' : 'Could not record the purchase.' }, 409);
   return json({ ok: true, granted: item.id, items: await owned() });

@@ -1,16 +1,20 @@
--- Validator Tycoon — 007: repeatable GPLS purchases (coin packs, income boosts); bought coins never count for rankings.
+-- Validator Tycoon — 007: shop switch, buying coins with any amount of GPLS at a set rate, income boosts.
+-- Bought coins never count for rankings. The shop stays closed until you open it after launch.
+alter table public.gpls_config
+  add column if not exists shop_open      boolean not null default false,   -- open after GPLS has a market price
+  add column if not exists coins_per_gpls numeric not null default 1 check (coins_per_gpls > 0);   -- 1 = 1 GPLS buys 1 coin
 alter table public.gpls_shop
   add column if not exists kind  text    not null default 'item' check (kind in ('item','coins','boost')),
-  add column if not exists grant_amount numeric not null default 0 check (grant_amount >= 0);   -- coins for 'coins', hours of 2x income for 'boost'
+  add column if not exists grant_amount numeric not null default 0 check (grant_amount >= 0);   -- hours of 2x income for 'boost'
+alter table public.gpls_purchases
+  add column if not exists coins_granted numeric not null default 0;   -- coins paid at the rate in force at purchase time
 
 -- consumables can be bought again and again; one-time items are checked by the gpls Edge Function
 alter table public.gpls_purchases drop constraint if exists gpls_purchases_player_id_item_id_key;
 create index if not exists gpls_purchases_player_item_idx on public.gpls_purchases(player_id, item_id);
 
 insert into public.gpls_shop (id, name, description, price_gpls, sort, kind, grant_amount) values
-  ('coins_s',  'Coin Pack S',        '5M in-game coins. Bought coins never count toward season rankings or prizes.',   500, 20, 'coins', 5000000),
-  ('coins_m',  'Coin Pack M',        '25M in-game coins. Bought coins never count toward season rankings or prizes.', 2000, 21, 'coins', 25000000),
-  ('coins_l',  'Coin Pack L',        '150M in-game coins. Bought coins never count toward season rankings or prizes.', 10000, 22, 'coins', 150000000),
+  ('coins',    'Buy coins',          'Swap any amount of GPLS for in-game coins at the current rate. Bought coins never count toward season rankings or prizes.', 1, 20, 'coins', 0),
   ('boost_24h','Overclock 24h',      'Double block income for 24 hours of real time. Stacks by adding time.',          800, 30, 'boost', 24)
 on conflict (id) do nothing;
 
@@ -34,9 +38,8 @@ begin
   if auth.uid() is null then raise exception 'not signed in'; end if;
   insert into public.players (id) values (auth.uid()) on conflict do nothing;
 
-  select coalesce(sum(s.grant_amount), 0) into bought
-    from public.gpls_purchases p join public.gpls_shop s on s.id = p.item_id
-   where p.player_id = auth.uid() and s.kind = 'coins';
+  select coalesce(sum(p.coins_granted), 0) into bought
+    from public.gpls_purchases p where p.player_id = auth.uid();
   new_nw := greatest(0, coalesce((p_state->>'coins')::numeric, 0) + coalesce((p_state->>'ownStake')::numeric, 0) - bought);
 
   select * into prev from public.saves where player_id = auth.uid();
