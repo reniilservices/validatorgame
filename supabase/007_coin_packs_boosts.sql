@@ -5,7 +5,7 @@ alter table public.gpls_config
   add column if not exists coins_per_gpls numeric not null default 1000 check (coins_per_gpls > 0);   -- 1000: 5,000 GPLS buys 5M coins
 alter table public.gpls_shop
   add column if not exists kind  text    not null default 'item' check (kind in ('item','coins','boost')),
-  add column if not exists grant_amount numeric not null default 0 check (grant_amount >= 0);   -- hours of 2x income for 'boost'
+  add column if not exists grant_amount numeric not null default 0 check (grant_amount >= 0);   -- hours of +50% income for 'boost'
 alter table public.gpls_purchases
   add column if not exists coins_granted numeric not null default 0;   -- coins paid at the rate in force at purchase time
 
@@ -15,7 +15,7 @@ create index if not exists gpls_purchases_player_item_idx on public.gpls_purchas
 
 insert into public.gpls_shop (id, name, description, price_gpls, sort, kind, grant_amount) values
   ('coins',    'Buy coins',          'Swap any amount of GPLS for in-game coins at the current rate. Bought coins never count toward season rankings or prizes.', 1, 20, 'coins', 0),
-  ('boost_24h','Overclock 24h',      'Double block income for 24 hours of real time. Stacks by adding time.',          800, 30, 'boost', 24)
+  ('boost_24h','Overclock 24h',      '+50% block income for 24 hours of real time. Stacks by adding time.',          800, 30, 'boost', 24)
 on conflict (id) do nothing;
 
 -- Ranking net worth excludes coins bought with GPLS (verified purchases only).
@@ -38,14 +38,15 @@ begin
   if auth.uid() is null then raise exception 'not signed in'; end if;
   insert into public.players (id) values (auth.uid()) on conflict do nothing;
 
-  select coalesce(sum(p.coins_granted), 0) into bought
-    from public.gpls_purchases p where p.player_id = auth.uid();
+  -- bought coins are left out of rankings, fading to zero 24 hours after each purchase (same as the game)
+  select coalesce(sum(p.coins_granted * greatest(0, 1 - extract(epoch from now() - p.created_at) / 86400)), 0) into bought
+    from public.gpls_purchases p where p.player_id = auth.uid() and p.created_at > now() - interval '24 hours';
   new_nw := greatest(0, coalesce((p_state->>'coins')::numeric, 0) + coalesce((p_state->>'ownStake')::numeric, 0) - bought);
 
   select * into prev from public.saves where player_id = auth.uid();
   if found then
     elapsed  := greatest(1, extract(epoch from now() - prev.updated_at));
-    -- 4x game speed, 2x income boost, generous headroom
+    -- 4x game speed, income boost, generous headroom
     max_gain := greatest(prev.income_ema, 50000) * 3 * elapsed * 4 * 2 + 5e6;
     if new_life - prev.lifetime > max_gain then
       return jsonb_build_object('ok', false, 'reason', 'progress too fast', 'state', prev.state);

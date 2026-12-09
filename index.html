@@ -111,6 +111,7 @@
   .wlist{display:flex;flex-direction:column;gap:8px;margin:10px 0}
   .wbtn{display:flex;align-items:center;gap:10px;justify-content:flex-start;text-align:left}
   .wbtn img{width:22px;height:22px;border-radius:5px}
+#visitbar{position:fixed;top:64px;left:50%;transform:translateX(-50%);z-index:30;display:flex;gap:10px;align-items:center;background:rgba(10,14,30,.88);border:1px solid rgba(43,212,255,.6);border-radius:12px;padding:8px 12px;font-size:13px;color:#fff;backdrop-filter:blur(6px);white-space:nowrap}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 </head>
@@ -283,7 +284,7 @@ function freshState(keep = {}){
     season: keep.season || 1, seasonEnd: 3600,
     city: keep.city || null, dels:{}, guildId: keep.guildId || null, guildStake:0, world: keep.world || null,
     fac:{}, crac:0, upsLvl:1, farms:[], decor: keep.decor || defaultDecor(), decorOwned: keep.decorOwned || {},
-    lowGfx: keep.lowGfx || false, seenHelp: keep.seenHelp || false, ceo: keep.ceo || 'martha', ceoFree: keep.ceoFree ?? null, gplsItems: keep.gplsItems || [], gplsCredited: keep.gplsCredited || [], boostUntil: keep.boostUntil || 0, boughtCoins: 0, lastSave: Date.now(),
+    lowGfx: keep.lowGfx || false, seenHelp: keep.seenHelp || false, ceo: keep.ceo || 'martha', ceoFree: keep.ceoFree ?? null, gplsItems: keep.gplsItems || [], gplsCredited: keep.gplsCredited || [], boostUntil: keep.boostUntil || 0, boughtCoins: 0, boughtLog: [], lastSave: Date.now(),
   };
 }
 let S = freshState();
@@ -291,6 +292,7 @@ const rt = { powered:true, powerSrc:'grid', net:'fibre', netOk:true, temp:22, he
 let speed = 1, tab = 'build', selected = -1, uiHold = false, liveBonus = 0;
 
 function save(){
+  if (visit) return;   // never save someone else's room over yours
   try { S.lastSave = Date.now(); localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch(e) {}
 }
 function load(){
@@ -327,7 +329,11 @@ const maxTechs = () => 2 + S.era*2 + (hasItem('crew_bunk') ? 1 : 0);
 const isDay = () => { const p = (S.block % DAY_LEN)/DAY_LEN; return p > 0.2 && p < 0.75; };
 const price = () => 0.00001 * (1 + S.totalBurned/5e9) * S.mood * (active('bear')?0.6:1) * (active('mania')?1.25:1);
 const boostActive = () => !!S && (S.boostUntil || 0) > Date.now();
-const rankWorth = () => Math.max(0, netWorth() - (S.boughtCoins || 0));   // coins bought with GPLS never count for rankings
+// Coins bought with GPLS don't count for rankings at first; the deduction fades out over 24 hours of real time,
+// so buying can't put you on top, but a buyer who keeps playing isn't stuck at the bottom forever. The server does the same.
+const BOUGHT_FADE_MS = 24 * 3600e3, BOOST_MULT = 1.5;
+const boughtHeld = () => (S.boughtLog || []).reduce((a, [c, t]) => a + c * Math.max(0, 1 - (Date.now() - t) / BOUGHT_FADE_MS), 0);
+const rankWorth = () => Math.max(0, netWorth() - boughtHeld());
 const netWorth = () => S.coins + S.ownStake + delegatedTotal() + (S.guildStake||0) + S.nodes.reduce((a,n)=>a+NODE_TYPES[n.type].cost*0.5,0) + (S.farms||[]).reduce((a,f)=>a+FARM_TIERS[f.tier].cost*0.5,0);
 function award(id){ if (S.badges[id]) return; S.badges[id] = true; const b = BADGES.find(x=>x[0]===id); log(`🏅 Badge unlocked: ${b[1]}`, 'good'); scene3.react('good'); scene3.applyDecor(); }
 
@@ -392,6 +398,7 @@ function slash(i){
    GAME TICK (one block)
    ========================================================= */
 function tick(){
+  if (visit){ visit.missed++; return; }
   S.block++;
   const N = S.nodes.length;
   if (S.block >= S.nextEventAt) triggerRandomEvent();
@@ -460,7 +467,7 @@ function tick(){
   const k = Math.min(slots.length, Math.floor(ts / VSTAKE)); rt.k = k;
   const ddos = active('ddos') && !S.fac.ddos;
   const feeMult = active('mania') ? 3 : 1;
-  const mult = forkMult() * (liveBonus > 0 ? 1.1 : 1) * realMult() * stakeMult() * (ceoSkill('joe') ? 1.05 : 1) * (boostActive() ? 2 : 1);
+  const mult = forkMult() * (liveBonus > 0 ? 1.1 : 1) * realMult() * stakeMult() * (ceoSkill('joe') ? 1.05 : 1) * (boostActive() ? BOOST_MULT : 1);
   if (liveBonus > 0) liveBonus--;
   let reward = 0, online = 0, offline = 0, fees = 0;
   for (let j = 0; j < k; j++){
@@ -577,6 +584,9 @@ const actions = {
   worldClose(){ globe.close(); },
   worldFocus(a){ globe.open(); globe.focus(a); },
   worldGuild(){ ui.sel = null; globe.open(); globe.refresh(); },
+  visit(a){ visitCompany(a); },
+  endVisit(){ endVisit(); },
+  visitStake(a){ endVisit(); actions.sel(a); },
   sel(a){ ui.sel = a || null; tab = 'network'; pbody.scrollTop = 0; if (a) globe.focus(a); globe.refresh(); },
   async del(a){ const [id, p] = a.split('|'); const c = company(id); const x = Math.floor(S.coins*(+p)); if (!c || x <= 0) return;
     if (c.real){ if (!await cloudCall('Staking', () => online.sb.rpc('delegate', { p_company:c.uid, p_amount:x }))) return; S.coins -= x; log(`🤝 Staked ${fmt(x)} with ${c.name} (${c.city}), a real player.`, 'good'); render(true); return; }
@@ -669,8 +679,10 @@ const actions = {
 };
 function forkGain(){ return S.lifetime >= 1e9 ? Math.floor(Math.sqrt(S.lifetime/1e9)*2) : 0; }
 
+const VISIT_OK = new Set(['endVisit','visitStake','speed','closeModal','tab']);
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b || b.disabled) return;
+  if (visit && !VISIT_OK.has(b.dataset.act)) return;
   const f = actions[b.dataset.act]; if (f){ f(b.dataset.arg); render(true); }
 });
 document.addEventListener('input', e => {
@@ -1035,6 +1047,7 @@ async function cloudPush(){
   return true;
 }
 async function cloudSync(force = false){
+  if (visit) return;
   if (!online.sb || !online.user || (online.busy && !force)) return;
   online.busy = true;
   try {
@@ -1045,6 +1058,8 @@ async function cloudSync(force = false){
     const up = await sb.rpc('update_company', { p_name:S.company, p_city:S.city || null, p_lat:ci ? ci[2] : null, p_lon:ci ? ci[3] : null,
       p_validators:rt.k, p_reputation:+S.rep.toFixed(2), p_commission:S.commission, p_online:!!(rt.powered && rt.netOk) });
     if (up.error) throw up.error;
+    const room = JSON.stringify(roomSnapshot());
+    if (room !== online.roomSent){ const pr = await sb.rpc('publish_room', { p_room:JSON.parse(room) }); if (!pr.error) online.roomSent = room; }
     const [cos, gps, toMe, mine, mem] = await Promise.all([
       sb.from('world_companies').select('*').limit(300),
       sb.from('guild_pools').select('*').limit(200),
@@ -1070,6 +1085,84 @@ async function cloudSync(force = false){
     if (S.gplsPending && S.gplsPending.tx && !gpls.busy && isWalletUser()){ const p = S.gplsPending; gplsVerify(p.tx, p.id, 2); }
   } catch (e) { online.status = 'error'; online.err = e.message || String(e); }
   finally { online.busy = false; globe.refresh(); render(); }
+}
+
+/* =========================================================
+   VISIT OTHER COMPANIES: walk around someone else's server room (read-only)
+   ========================================================= */
+const ROOM_KEYS = ['era','techs','cooling','crac','ups','upsLvl','generator','solar','backup4g','satellite','marketing'];
+let visit = null;
+// what other players see of your room: layout and looks only, never coins, stakes or wallet
+function roomSnapshot(){
+  const r = { v:1, ceo:S.ceo, decor:S.decor, fac:Object.keys(FACILITY).filter(k => S.fac[k]),
+    nodes:S.nodes.slice(0, 60).map(n => [n.type, n.status === 'broken' ? 1 : n.status === 'repairing' ? 2 : 0]) };
+  ROOM_KEYS.forEach(k => r[k] = S[k]); return r;
+}
+// never trust a room from the network: keep known keys, known values and sane ranges
+function cleanRoom(r){
+  if (!r || typeof r !== 'object') return null;
+  const num = (x, lo, hi) => clamp(Math.floor(+x || 0), lo, hi), pick = (kind, key) => decorItem(kind, key)[0];
+  const era = num(r.era, 0, ERAS.length - 1); let used = 0;
+  const nodes = (Array.isArray(r.nodes) ? r.nodes : []).map(n => Array.isArray(n) ? [num(n[0], 0, NODE_TYPES.length - 1), num(n[1], 0, 2)] : null)
+    .filter(n => { if (!n) return false; const T = NODE_TYPES[n[0]]; if ((T.minEra || 0) > era || used + (T.slots || 1) > ERAS[era].slots) return false; used += T.slots || 1; return true; });
+  const d = r.decor && typeof r.decor === 'object' ? r.decor : {};
+  const decor = { floor:pick('floor', d.floor), wall:pick('wall', d.wall), accent:pick('accent', d.accent), rack:pick('rack', d.rack), light:pick('light', d.light),
+    props:Object.fromEntries(Object.keys(DECOR_PROPS).filter(k => d.props && d.props[k] === true).map(k => [k, true])) };
+  const fac = Object.fromEntries((Array.isArray(r.fac) ? r.fac : []).filter(k => FACILITY[k]).map(k => [k, true]));
+  return { era, nodes, decor, fac, ceo:scene3.CEO_CAST.includes(r.ceo) ? r.ceo : scene3.CEO_CAST[0], techs:num(r.techs, 0, 8), cooling:num(r.cooling, 0, 8), crac:num(r.crac, 0, CRAC_MAX),
+    ups:!!r.ups, upsLvl:num(r.upsLvl, 1, UPS_LEVELS.length - 1), generator:!!r.generator, solar:!!r.solar, backup4g:!!r.backup4g, satellite:!!r.satellite, marketing:num(r.marketing, 0, 10) };
+}
+// computer-run companies (and players who haven't synced a room yet) get a room built from their public stats, same room every visit
+function botRoom(c){
+  let h = 2166136261; for (const ch of String(c.id) + c.name) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  const rnd = () => { h = Math.imul(h ^ (h >>> 15), 2246822507) + 0x9e3779b9 | 0; return ((h >>> 0) % 10000) / 10000; };
+  const any = a => a[Math.floor(rnd() * a.length)];
+  const vals = Math.max(1, coVals(c) || 1), era = vals <= 3 ? 0 : vals <= 9 ? 1 : vals <= 22 ? 2 : 3;
+  const types = era === 0 ? [0, 0, 3, 1] : era === 1 ? [1, 1, 3, 2, 0] : [2, 2, 1, 4]; const nodes = []; let used = 0;
+  while (nodes.length < vals){ const t = any(types), sl = NODE_TYPES[t].slots || 1; if (used + sl > ERAS[era].slots) break; used += sl; nodes.push([t, rnd() < 0.06 ? 1 : 0]); }
+  const key = kind => any(DECOR[kind].items.filter(i => i[2] <= 3_000_000 * (era + 1)))[0];
+  const fac = Object.keys(FACILITY).filter(k => rnd() < 0.15 + era * 0.25 && (!FACILITY[k].req || k === 'contain' || k === 'ats'));
+  return cleanRoom({ era, nodes, ceo:any(scene3.CEO_CAST), techs:Math.min(4, era + 1), cooling:Math.min(8, era * 2 + 1), crac:era >= 2 ? 1 : 0, ups:true, upsLvl:1 + Math.min(2, era),
+    generator:era >= 1, solar:era >= 2 && rnd() < 0.5, backup4g:true, satellite:era >= 2, marketing:era * 2, fac:fac.filter(k => k !== 'contain' || fac.includes('raised')),
+    decor:{ floor:key('floor'), wall:key('wall'), accent:key('accent'), rack:key('rack'), light:key('light'), props:Object.fromEntries(Object.keys(DECOR_PROPS).filter(() => rnd() < 0.35 + era * 0.15).map(k => [k, true])) } });
+}
+async function visitCompany(id){
+  if (visit || ui.visiting) return;
+  const c = company(id); if (!c) return;
+  if (gpls.busy) return log('⏳ Finish your GPLS transaction first, then visit.', 'warn');
+  ui.visiting = true; let room = null, fromServer = false;
+  try { if (c.real && online.sb && online.user){ const r = await online.sb.rpc('get_room', { p_id:c.uid }); if (!r.error && r.data){ room = cleanRoom(r.data); fromServer = !!room; } } } catch(e) {}
+  ui.visiting = false; if (visit) return;
+  if (!room) room = botRoom(c);
+  save(); globe.close();
+  const mine = S, V = freshState({ seenHelp:true, lowGfx:mine.lowGfx, decor:room.decor, ceo:room.ceo });
+  Object.assign(V, room, { company:c.name, city:c.city, world:mine.world, dels:{}, block:mine.block, rep:c.rep, commission:c.comm, coins:0, log:[],
+    nodes:room.nodes.map(([t, st]) => ({ type:t, status:['ok','broken','repairing'][st], hot:false, repairT:st === 2 ? 6 : 0 })) });
+  visit = { mine, missed:0, id, name:c.name, real:!!c.real, fromServer };
+  S = V; selected = -1; scene3.full(); render(true);
+}
+function endVisit(){
+  if (!visit) return;
+  const v = visit; visit = null; S = v.mine; selected = -1; scene3.full();
+  // your company kept running while you were away: catch up the blocks you missed
+  const n = Math.min(v.missed, 3600); for (let i = 0; i < n; i++) tick();
+  render(true); save();
+}
+function visitPanel(){
+  const c = company(visit.id), n = S.nodes.length, ceoName = scene3.NAMES[S.ceo] || 'CEO';
+  const facs = Object.keys(S.fac).map(k => FACILITY[k].name), infra = Object.keys(INFRA).filter(k => S[k]).map(k => INFRA[k].name);
+  return `<div class="sec"><div class="card" style="border-color:rgba(43,212,255,.6)">
+    <div class="row"><div class="name">👀 ${esc(visit.name)}</div>${c && !coOnline(c) ? '<span class="tag bad">OFFLINE</span>' : '<span class="tag good">ONLINE</span>'}</div>
+    <div class="desc">${esc(S.city || '')} ${c ? FLAGS(c.cc) : ''} · ${esc(ERAS[S.era].name)}</div>
+    <div class="kv"><span>CEO</span><span>${esc(ceoName)} · ${esc(CEOS[S.ceo] ? CEOS[S.ceo].title : '')}</span></div>
+    <div class="kv"><span>Nodes in the room</span><span>${n} of ${ERAS[S.era].slots} slots</span></div>
+    ${c ? `<div class="kv"><span>Validators</span><span>${coVals(c)}</span></div><div class="kv"><span>Reputation</span><span>${c.rep.toFixed(0)} / 100</span></div><div class="kv"><span>Commission</span><span>${(c.comm*100).toFixed(0)}%</span></div>` : ''}
+    <div class="kv"><span>Technicians</span><span>${S.techs}</span></div>
+    <div class="desc" style="margin-top:6px"><b>Power &amp; network:</b> ${infra.length ? esc(infra.join(', ')) : 'none'}</div>
+    <div class="desc"><b>Facility:</b> ${facs.length ? esc(facs.join(', ')) : 'basic'}</div>
+    <div class="btns"><button class="btn" data-act="endVisit">← Back to my company</button>${c ? `<button class="btn ghost" data-act="visitStake" data-arg="${c.id}">Stake with them</button>` : ''}</div>
+    <div class="note" style="margin-top:6px">You're looking around: nothing here can be changed. ${visit.fromServer ? 'This is how their room looked at their last sync.' : visit.real ? 'They haven\'t shared their room yet, so this is a preview built from their stats.' : 'Computer-run company.'} Your own company keeps running while you visit.</div>
+  </div></div>`;
 }
 // actions that touch other real players: run on the server first, then mirror locally
 async function cloudCall(label, fn){
@@ -1310,8 +1403,8 @@ function gplsApply(){
     const k = kindOf(r.item_id); if (k === 'item' || !r.tx_hash || S.gplsCredited.includes(r.tx_hash)) continue;
     const it = gpls.shop.find(x => x.id === r.item_id); if (!it) continue;
     const g = k === 'coins' ? (+r.coins_granted || 0) : (+it.grant_amount || 0); S.gplsCredited.push(r.tx_hash);
-    if (k === 'coins'){ S.coins += g; S.boughtCoins = (S.boughtCoins || 0) + g; log(`🪙 ${it.name}: +${fmt(g)} coins (not counted for season rankings).`, 'good'); }
-    if (k === 'boost'){ S.boostUntil = Math.max(Date.now(), S.boostUntil || 0) + g * 3600e3; log(`⚡ ${it.name}: 2× income for ${g} hours.`, 'good'); }
+    if (k === 'coins'){ S.coins += g; S.boughtCoins = (S.boughtCoins || 0) + g; (S.boughtLog = S.boughtLog || []).push([g, Date.now()]); log(`🪙 ${it.name}: +${fmt(g)} coins (left out of rankings for now; this fades over 24 hours).`, 'good'); }
+    if (k === 'boost'){ S.boostUntil = Math.max(Date.now(), S.boostUntil || 0) + g * 3600e3; log(`⚡ ${it.name}: +50% income for ${g} hours.`, 'good'); }
     save();
   }
   if (hasItem('founder_pack')) award('founder');
@@ -1405,7 +1498,7 @@ function gplsSection(){
     ${wa ? `<div class="kv"><span>Your GPLS</span><span>${gpls.bal == null ? '—' : fmtGpls(gpls.bal)}</span></div>` : `<div class="desc">Connect a wallet to buy with GPLS.</div>`}
     ${open ? '' : '<div class="desc" style="margin:4px 0 6px"><span class="tag">OPENS AFTER LAUNCH</span> The GPLS shop opens once GPLS has launched and has a market price, so prices are fair.</div>'}
     ${rows}
-    ${packs ? `<div class="desc" style="margin:8px 0 2px;font-weight:600">Coin packs & boosts</div>${packs}${S.boughtCoins ? `<div class="note">${fmt(S.boughtCoins)} bought coins are left out of your season ranking.</div>` : ''}` : ''}
+    ${packs ? `<div class="desc" style="margin:8px 0 2px;font-weight:600">Coin packs & boosts</div>${packs}${boughtHeld() >= 1 ? `<div class="note">${fmt(boughtHeld())} of your bought coins are left out of rankings right now. This fades to zero 24 hours after each purchase.</div>` : ''}` : ''}
     <div class="btns"><a class="btn sm" href="${esc(gpls.cfg.buy_url)}" target="_blank" rel="noopener">Get GPLS</a><button class="btn sm ghost" data-act="gplsRefresh">Refresh</button><button class="btn sm ghost" data-act="gplsAbout">About GPLS</button></div>
     ${gpls.busy ? `<div class="desc">${esc(gpls.msg)}</div>` : gpls.msg ? `<div class="desc">${esc(gpls.msg)}</div>` : ''}
     ${gpls.burnBps != null ? `<div class="kv" style="margin-top:6px"><span>🔥 Burned on every purchase</span><span>${(gpls.burnBps/100).toFixed(gpls.burnBps % 100 ? 1 : 0)}%</span></div>` : ''}
@@ -1462,7 +1555,7 @@ function chips(){
   if (active('outage')) c.push(['bad', `⚡ Grid outage — running on ${rt.powerSrc==='ups'?'UPS':rt.powerSrc==='gen'?'generator':'NOTHING'}`, left('outage')]);
   if (active('fibre')) c.push(['bad', `✂️ Fiber cut — ${rt.net==='sat'?'on satellite':rt.net==='4g'?'on 4G backup':'OFFLINE'}`, left('fibre')]);
   if (active('mania')) c.push(['good', '🐸 Meme-coin mania: fees ×3', left('mania')]);
-  if (boostActive()){ const mins = Math.ceil((S.boostUntil - Date.now()) / 60000), h = Math.floor(mins / 60); c.push(['good', `⚡ Overclock: 2× income · ${h ? h + 'h ' : ''}${mins % 60}m left`, '∞']); }
+  if (boostActive()){ const mins = Math.ceil((S.boostUntil - Date.now()) / 60000), h = Math.floor(mins / 60); c.push(['good', `⚡ Overclock: +50% income · ${h ? h + 'h ' : ''}${mins % 60}m left`, '∞']); }
   if (online.user && realActive().length){ const h = realHealthy().length, n = realActive().length; c.push([h === n ? 'good' : 'bad', `⛓️ Mainnet: ${h}/${n} real validator${n===1?'':'s'} live`, '∞']); }
   if (active('bear')) c.push(['', '🐻 Bear market: nodes 50% off', left('bear')]);
   if (active('heat')) c.push(['', '🔥 Heatwave: cooling −30%', left('heat')]);
@@ -1602,7 +1695,7 @@ function tabStake(){
     <div class="kv"><span>Costs this block</span><span>${fmt(rt.cost)}</span></div>
     <div class="kv"><span>Average net / block</span><span>${fmt(S.incomeEMA)}</span></div>
     <div class="kv"><span>Blocks proposed</span><span>${S.stats.proposed.toLocaleString()}</span></div>
-    <div class="kv"><span>Reward multiplier</span><span>×${(forkMult()*(liveBonus>0?1.1:1)*realMult()*stakeMult()*(ceoSkill('joe')?1.05:1)*(boostActive()?2:1)).toFixed(2)}</span></div>
+    <div class="kv"><span>Reward multiplier</span><span>×${(forkMult()*(liveBonus>0?1.1:1)*realMult()*stakeMult()*(ceoSkill('joe')?1.05:1)*(boostActive()?BOOST_MULT:1)).toFixed(2)}</span></div>
   </div></div>`;
 }
 function accountSection(){
@@ -1657,7 +1750,7 @@ function companyCard(c){
     ${mine?`<div class="kv"><span>Your stake with them</span><span>${fmt(mine)}</span></div>`:''}
     <div class="btns">${[0.25,0.5,1].map(p=>`<button class="btn sm" data-act="del" data-arg="${c.id}|${p}" ${S.coins<1?'disabled':''}>Stake ${p*100}% of coins</button>`).join('')}</div>
     ${mine?`<div class="btns">${[0.5,1].map(p=>`<button class="btn sm ghost" data-act="undel" data-arg="${c.id}|${p}">Unstake ${p*100}%</button>`).join('')}</div>`:''}
-    <div class="btns">${g && S.guildId!==g.id && !S.guildId?`<button class="btn sm ghost" data-act="joinGuild" data-arg="${g.id}">Join ${esc(g.name)}</button>`:''}<button class="btn sm ghost" data-act="worldFocus" data-arg="${c.id}">Show on globe</button><button class="btn sm ghost" data-act="sel" data-arg="">Close</button></div>
+    <div class="btns">${g && S.guildId!==g.id && !S.guildId?`<button class="btn sm ghost" data-act="joinGuild" data-arg="${g.id}">Join ${esc(g.name)}</button>`:''}<button class="btn sm ghost" data-act="visit" data-arg="${c.id}">👀 Visit server room</button><button class="btn sm ghost" data-act="worldFocus" data-arg="${c.id}">Show on globe</button><button class="btn sm ghost" data-act="sel" data-arg="">Close</button></div>
     <div class="note" style="margin-top:6px">Staked coins earn while this company is online, minus their commission. If they get slashed, you lose 3% of your stake with them. Unstaking takes ${UNBOND_BLOCKS} blocks.</div>
   </div>`;
 }
@@ -1728,8 +1821,10 @@ function morphKids(a, b){
   for (let i = an.length - 1; i >= bn.length; i--) an[i].remove();
 }
 function render(force=false){
-  $('#h-company').textContent = S.company + (S.forkPoints?` · fork ×${forkMult().toFixed(2)}`:'');
-  $('#h-coins').textContent = fmt(S.coins);
+  $('#h-company').textContent = visit ? `👀 Visiting ${S.company}` : S.company + (S.forkPoints?` · fork ×${forkMult().toFixed(2)}`:'');
+  $('#h-coins').textContent = fmt(visit ? visit.mine.coins : S.coins);
+  let vb = $('#visitbar'); if (visit && !vb){ vb = document.createElement('div'); vb.id = 'visitbar'; document.body.appendChild(vb); }
+  if (vb){ vb.style.display = visit ? '' : 'none'; if (visit) vb.innerHTML = `<span>👀 You're visiting <b>${esc(visit.name)}</b></span><button class="btn sm" data-act="endVisit">Back to my company</button>`; }
   const hc = $('#h-cloud'); if (hc){ hc.textContent = online.user ? (online.status === 'online' ? '☁️ Online' : '⚠️ Cloud error') : online.sb ? '○ Offline · sign in' : '○ Offline'; hc.style.color = online.user && online.status === 'online' ? 'var(--good)' : 'var(--dim)'; }
   $('#h-stake').textContent = fmt(totalStake());
   $('#h-vals').innerHTML = `${rt.k}<span style="color:var(--dim)">/${totalSlots()}</span>`;
@@ -1741,10 +1836,11 @@ function render(force=false){
   $('#h-price').textContent = '×'+(price()/0.00001).toFixed(2);
   document.querySelectorAll('.speed button').forEach(b => b.classList.toggle('on', +b.dataset.arg === speed));
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.arg === tab));
-  $('#events').innerHTML = chips();
+  $('#events').innerHTML = visit ? '' : chips();
+  if (visit){ const c = company(visit.id); $('#h-stake').textContent = '—'; $('#h-vals').innerHTML = `${c ? coVals(c) : S.nodes.length}<span style="color:var(--dim)">/${ERAS[S.era].slots}</span>`; $('#h-inc').textContent = '—'; }
   if (uiHold && !force) return;
   if (document.activeElement && document.activeElement.dataset && document.activeElement.dataset.input && !force) return;
-  const html = tab==='build'?tabBuild():tab==='power'?tabPower():tab==='stake'?tabStake():tab==='company'?tabCompany():tab==='network'?tabNetwork():tab==='design'?tabDesign():tabLog();
+  const html = visit ? visitPanel() : tab==='build'?tabBuild():tab==='power'?tabPower():tab==='stake'?tabStake():tab==='company'?tabCompany():tab==='network'?tabNetwork():tab==='design'?tabDesign():tabLog();
   if (html !== lastPanel){ const st = pbody.scrollTop; morph(pbody, html); pbody.scrollTop = st; lastPanel = html; }
 }
 
@@ -2859,7 +2955,8 @@ function setSpeed(x){ speed = x; clearInterval(timer); if (x > 0) timer = setInt
 
 function ensureWorld(){
   if (!S.world || !S.world.companies) S.world = makeWorld(); if (!S.dels) S.dels = {};
-  if (S.ceoFree === undefined) S.ceoFree = S.ceo || null;   // saves from before CEO skills: the CEO they chose stays free
+  if (S.ceoFree === undefined) S.ceoFree = S.ceo || null;
+  if (!Array.isArray(S.boughtLog)) S.boughtLog = S.boughtCoins ? [[S.boughtCoins, Date.now()]] : [];   // saves from before CEO skills: the CEO they chose stays free
   // migrate saves from before the city list changed
   const cityOf = n => CITIES.find(c => c[0] === n);
   if (S.city && !cityOf(S.city)){ S.city = null; setTimeout(() => log('📍 Your old city is no longer on the map. Pick a new one in the Network tab.', 'warn'), 500); }
