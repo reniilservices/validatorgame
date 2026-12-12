@@ -2,6 +2,11 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<meta name="theme-color" content="#07081a">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Validator Tycoon</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -956,7 +961,7 @@ async function walletConnectProvider(){
   const { EthereumProvider } = await withTimeout(import('https://cdn.jsdelivr.net/npm/@walletconnect/ethereum-provider@2/+esm'), 20000);
   const p = await EthereumProvider.init({ projectId:CLOUD.wcProjectId, chains:[369], optionalChains:[1], showQrModal:true,
     rpcMap:{ 369:'https://rpc.pulsechain.com', 1:'https://ethereum-rpc.publicnode.com' },
-    metadata:{ name:'Validator Tycoon', description:'Run a PulseChain validator company', url:location.origin, icons:[] } });
+    metadata:{ name:'Validator Tycoon', description:'Run a PulseChain validator company', url:location.origin, icons:[location.origin + '/icons/icon-192.png'] } });
   await p.connect(); return p;
 }
 async function switchChain(prov, hex){

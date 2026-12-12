@@ -14,3 +14,7 @@
 /*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
+/icons/*
+  Cache-Control: public, max-age=604800
+/site.webmanifest
+  Content-Type: application/manifest+json
