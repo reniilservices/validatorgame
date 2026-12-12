@@ -4,6 +4,9 @@
 {
   "name": "validatorgame",
   "compatibility_date": "2026-12-01",
+  // keep the free validatorgame.reniilservices.workers.dev address on (it switches off by default once routes are set)
+  "workers_dev": true,
+  "preview_urls": true,
   "assets": {
     "directory": "./dist",
     "html_handling": "drop-trailing-slash",
