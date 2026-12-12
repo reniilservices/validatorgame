@@ -6,7 +6,7 @@ const W = '0x' + 'ab'.repeat(20), W2 = '0x' + 'cd'.repeat(20), OTHER = '0x' + '1
 users.j1 = { id:'u1', app_metadata:{ provider:'web3' }, identities:[{ provider:'web3', identity_data:{ address:W } }] };
 users.j2 = { id:'u2', app_metadata:{ provider:'web3' }, identities:[{ provider:'web3', identity_data:{ address:W2 } }] };
 users.jg = { id:'u9', is_anonymous:true, app_metadata:{ provider:'anonymous' }, identities:[] };
-db.gpls_config.push({ id:1, token:'0x' + '99'.repeat(20), coins_per_gpls:1000, ranked_pool:null, ranked_open:true, ranked_fee_gpls:null, ranked_days:7,
+db.gpls_config.push({ id:1, token:'0x' + '99'.repeat(20), coins_per_gpls:1000, ranked_pool:null, ranked_open:true, ranked_fee_coins:32000000, ranked_days:7,
   ranked_anchor:new Date(Date.now() - 9*86400e3).toISOString(), ranked_shares:[30,20,12,9,7,6,5,4,4,3], ranked_claim_days:30 });   // now = season 2
 db.players.push({ id:'u1', company_name:'Pink Racks', net_worth:50e6 }, { id:'u2', company_name:'Austin Nodes', net_worth:900e6 }, { id:'u3', company_name:'Lagos Night Shift', net_worth:20e6 });
 const ENTERED = '0xd0dd2854ead3f00ed4d2a97d8efad0e6b6b93f2cdafa6da62bf260033728e8eb', pad = x => '0x' + BigInt(x).toString(16).padStart(64, '0');

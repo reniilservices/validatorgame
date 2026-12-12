@@ -1293,6 +1293,8 @@ const gplsEmpty = () => ({ penaltyBps:null, cfg:null, shop:[], owned:[], bal:nul
 const gpls = gplsEmpty();
 const gplsLive = () => !!(gpls.cfg && gpls.cfg.token && gpls.cfg.treasury);
 const gplsShopOpen = () => gplsLive() && !!gpls.cfg.shop_open;   // you open the shop once GPLS has a market price
+// GPLS prices are set in coins at a fixed 1 GPLS = 1,000 coins (never from the market price)
+const coinsFor = units => fmt(Number(units / 10n**12n) / 1e6 * coinRate());
 const coinRate = () => Math.max(0, +(gpls.cfg && gpls.cfg.coins_per_gpls) || 1000);
 const hexPad = h => h.replace(/^0x/, '').padStart(64, '0');
 function gplsUnits(x){ const [i, f = ''] = String(x).split('.'); return BigInt(i || '0') * 10n ** 18n + BigInt((f + '0'.repeat(18)).slice(0, 18) || '0'); }
@@ -1477,6 +1479,8 @@ function showGplsAbout(){
     <p><b>Spend it</b> on CEOs and premium items in the Company tab. Every payment is checked on PulseChain before the item unlocks.</p>
     <p><b>Stake it</b> for an in-game income boost and a share of the reward pool, which is filled only by player purchases.</p>
     ${+c.season_prize_gpls > 0 ? `<p><b>Earn it:</b> the top companies each season share <b>${fmt(+c.season_prize_gpls)} GPLS</b> from the treasury.</p>` : ''}
+    <p><b>Prices never follow the market.</b> Everything is priced in coins and paid in GPLS at a fixed <b>1 GPLS = ${fmt(coinRate())} coins</b>. A 1M-coin item is always ${fmt(1e6 / coinRate())} GPLS, whether GPLS goes up or down.</p>
+    <p><b>Earn it</b> in optional weekly ranked seasons: entry fees become prize money for the top 10.</p>
     <p class="note">GPLS is a volatile crypto token. Its price can fall to zero, and nothing in the game promises any value or return. Purchases are final. In-game coins are separate and have no real-world value. This is not financial advice. Validator Tycoon is not affiliated with LibertySwap or PulseChain.</p>
     ${c.token ? `<p class="note">Token: <span class="mono">${esc(c.token)}</span></p>` : ''}
     <div class="btns">${c.buy_url ? `<a class="btn" href="${esc(c.buy_url)}" target="_blank" rel="noopener">Get GPLS</a>` : ''}<button class="btn ghost" data-act="closeModal">Close</button></div>`);
@@ -1489,10 +1493,10 @@ function gplsSection(){
   const packs = gpls.shop.filter(it => kindOf(it.id) !== 'item').map(it => { const units = gplsUnits(it.price_gpls);
     if (kindOf(it.id) === 'coins') return `<div class="row"><div><div class="name">${esc(it.name)}</div><div class="desc">${esc(it.description)} Rate: 1 GPLS = ${fmt(coinRate())} coin${coinRate() === 1 ? '' : 's'}.</div></div></div>
       ${open ? `<div class="btns"><input type="number" min="${+it.price_gpls}" step="any" id="gc_amt" data-input="gc" placeholder="GPLS" style="width:110px"><button class="btn sm" data-act="gplsBuy" data-arg="${esc(it.id)}" ${dis}>Buy coins</button><span class="desc" id="gc_prev"></span></div>` : ''}`;
-    return `<div class="row"><div><div class="name">${esc(it.name)}${kindOf(it.id) === 'boost' && boostActive() ? ' <span class="tag good">ACTIVE</span>' : ''}</div><div class="desc">${esc(it.description)}</div></div>
-      ${open ? `<button class="btn sm" data-act="gplsBuy" data-arg="${esc(it.id)}" ${dis}>${fmtGpls(units)} GPLS</button>` : ''}</div>`; }).join('');
+    return `<div class="row"><div><div class="name">${esc(it.name)}${kindOf(it.id) === 'boost' && boostActive() ? ' <span class="tag good">ACTIVE</span>' : ''}</div><div class="desc">${esc(it.description)} <span style="color:var(--dim)">Price: ${coinsFor(units)} coins.</span></div></div>
+      ${open ? `<button class="btn sm" data-act="gplsBuy" data-arg="${esc(it.id)}" ${dis} title="${coinsFor(units)} coins">${fmtGpls(units)} GPLS</button>` : ''}</div>`; }).join('');
   const rows = gpls.shop.filter(it => !/^ceo_/.test(it.id) && kindOf(it.id) === 'item').map(it => { const own = hasItem(it.id), units = gplsUnits(it.price_gpls);
-    return `<div class="row"><div><div class="name">${esc(it.name)} ${own ? '<span class="tag good">OWNED</span>' : ''}</div><div class="desc">${esc(it.description)}</div></div>
+    return `<div class="row"><div><div class="name">${esc(it.name)} ${own ? '<span class="tag good">OWNED</span>' : ''}</div><div class="desc">${esc(it.description)} <span style="color:var(--dim)">Price: ${coinsFor(units)} coins.</span></div></div>
       ${own || !open ? '' : `<button class="btn sm" data-act="gplsBuy" data-arg="${esc(it.id)}" ${!wa || gpls.busy ? 'disabled' : ''}>${fmtGpls(units)} GPLS</button>`}</div>`; }).join('');
   return `<div class="sec"><h3>🪙 GPLS</h3><div class="card">
     ${wa ? `<div class="kv"><span>Your GPLS</span><span>${gpls.bal == null ? '—' : fmtGpls(gpls.bal)}</span></div>` : `<div class="desc">Connect a wallet to buy with GPLS.</div>`}
@@ -1608,7 +1612,7 @@ function rankedSection(){
   const entered = st.me && st.me.entered;
   return `<div class="sec"><h3>🏆 Ranked season ${st.season} · ends in ${timeLeft(st.ends_at)}</h3><div class="card" style="border-color:rgba(255,200,61,.45)">
     <div class="desc">Optional weekly competition against real players. Entry costs the GPLS price of <b>32M coins</b> (one validator's stake), and <b>every entry fee becomes prize money</b>. Ranked by how much your net worth grows this season. Top 10 split the pot (${esc(shares)}…).</div>
-    <div class="kv"><span>Entry fee</span><span>${fmtGpls(feeU)} GPLS</span></div>
+    <div class="kv"><span>Entry fee</span><span>${fmtGpls(feeU)} GPLS (${coinsFor(feeU)} coins)</span></div>
     <div class="kv"><span>Prize pool</span><span>${st.prize_units != null ? fmtGpls(BigInt(st.prize_units)) + ' GPLS' : '—'}</span></div>
     <div class="kv"><span>Players entered</span><span>${(st.board[0] && st.board[0].entrants) || 0}</span></div>
     ${!st.live ? '<div class="desc" style="margin-top:6px"><span class="tag">OPENS AFTER LAUNCH</span> Ranked seasons open once GPLS has launched.</div>'
@@ -1628,7 +1632,7 @@ function ceoSection(){
     const btn = on && own ? '<span class="tag good">AT THE DESK</span>'
       : own ? `<button class="btn sm ghost" data-act="ceo" data-arg="${k}">Put in charge</button>`
       : !S.ceoFree ? `<button class="btn sm" data-act="ceo" data-arg="${k}">Hire free</button>`
-      : item && gplsShopOpen() ? `<button class="btn sm" data-act="ceo" data-arg="${k}" ${gpls.busy||!walletOfUser(online.user)?'disabled':''}>${fmtGpls(gplsUnits(item.price_gpls))} GPLS</button>`
+      : item && gplsShopOpen() ? `<button class="btn sm" data-act="ceo" data-arg="${k}" ${gpls.busy||!walletOfUser(online.user)?'disabled':''}>${fmtGpls(gplsUnits(item.price_gpls))} GPLS</button><div class="note">= ${coinsFor(gplsUnits(item.price_gpls))} coins</div>`
       : '<span class="tag">GPLS</span>';
     return `<div class="row"><div><div class="name">${scene3.NAMES[k]} · ${C.title}${own ? '' : ' 🔒'}</div><div class="desc">${C.skill}</div></div>${btn}</div>`; }).join('');
   return `<div class="sec"><h3>Your CEO</h3><div class="card">${cards}

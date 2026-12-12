@@ -138,7 +138,7 @@ The game contract doesn't burn GPLS. Liberty Launch already burns 1% of every bu
 
 Optional weekly seasons for real players. Free play is unchanged; the old in-game hourly season is now the "practice season".
 
-- **Entry fee:** the GPLS price of 32M coins (one validator's stake): `ceil(32,000,000 / coins_per_gpls)`, so 32,000 GPLS at 1,000 coins per GPLS. Set `gpls_config.ranked_fee_gpls` to override.
+- **Entry fee:** set in coins (`gpls_config.ranked_fee_coins`, default 32M, one validator's stake) and paid in GPLS at the fixed ratio: 32,000 GPLS.
 - **Prize money:** players pay `SeasonPrizePool.enter(season, amount)`. 100% of entry fees stay in the contract as that season's prize. Anyone can add more with `fund`. The owner has no withdraw: GPLS only leaves through winners' `claim`, and unclaimed prizes roll back into the pool after the claim window.
 - **Ranking:** growth in net worth during the season (end minus net worth when you entered). `submit_save` already leaves bought coins out, so buying can't climb the board. Top 10 split the pot 30/20/12/9/7/6/5/4/4/3 % (`ranked_shares`); with fewer players the used shares are scaled up.
 - **Dates:** global weekly seasons starting Monday 00:00 UTC (`ranked_anchor` 2026-12-14, `ranked_days` 7).
@@ -152,3 +152,7 @@ Setup after GPLS graduates:
 Tests: `contracts/test/prizepool-test.mjs` (contract + Merkle claims on a local chain), the `ranked` function was tested against a fake database for wrong payments, reused transactions, season checks, ranking and closing.
 
 Legal: paid-entry prize contests are restricted in some US states and countries. The Terms limit entry to adults where it's lawful; get a lawyer's view before opening ranked seasons.
+
+## Prices are set in coins, not from GPLS's market price
+
+Every GPLS price is set in in-game coins and converted at a fixed **1 GPLS = 1,000 coins** (migration `010_prices_in_coins.sql` locks `coins_per_gpls` at 1000). Edit `gpls_shop.price_coins` to change a price; `price_gpls` is worked out automatically. Nothing reads GPLS's market price, so prices don't move when GPLS goes up or down: a 1M-coin item is always 1,000 GPLS.

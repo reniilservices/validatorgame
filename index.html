@@ -189,11 +189,13 @@ input[type=range]::-moz-range-thumb{width:24px;height:24px;border:0;border-radiu
 .uses td:first-child{font-size:22px;width:40px}
 .uses td.p{text-align:right;font-family:var(--mono);color:var(--cyan);white-space:nowrap}
 .uses small{color:var(--dim);display:block}
-.rules{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:22px}
+.uses td.p small{font-size:12px;margin-top:2px}
+.rules{display:grid;grid-template-columns:repeat(5,1fr);gap:14px;margin-top:22px}
 .rule{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px}
 .rule b{display:block;font-size:17px;margin:8px 0 4px}.rule p{margin:0;color:var(--dim);font-size:14.5px}
 .rule .ic{font-size:26px}
-@media (max-width:1000px){ .rules{grid-template-columns:1fr 1fr} }
+@media (max-width:1100px){ .rules{grid-template-columns:repeat(3,1fr)} }
+@media (max-width:800px){ .rules{grid-template-columns:1fr 1fr} }
 @media (max-width:600px){ .rules{grid-template-columns:1fr} }
 .disclaim{margin-top:26px;font-size:13.5px;color:var(--dim);border-left:3px solid var(--pink);padding:4px 0 4px 14px}
 
@@ -399,7 +401,7 @@ footer .small{width:100%;font-size:12.5px;opacity:.8}
       <p class="sub" style="margin:14px 0 0;font-size:14px">Unstaking is free after a 24-hour wait, or instant for a 5% penalty that goes to the treasury.</p>
     </div>
     <div class="panel rv calc">
-      <h3>What GPLS buys</h3><p class="sub" id="shopnote">Prices in GPLS. Items unlock after PulseChain confirms the payment.</p>
+      <h3>What GPLS buys</h3><p class="sub" id="shopnote">Priced in coins, paid in GPLS at a fixed 1 GPLS = 1,000 coins. Prices never follow GPLS's market price.</p>
       <table class="uses" id="uses"></table>
       <div style="margin-top:16px">
         <label>Coin pack: GPLS to spend <b id="cv">5,000</b></label>
@@ -413,6 +415,7 @@ footer .small{width:100%;font-size:12.5px;opacity:.8}
     <div class="rule rv"><div class="ic">🎮</div><b>Free to play, always</b><p>You never need GPLS to play. Everything in the core game is earned with in-game coins.</p></div>
     <div class="rule rv"><div class="ic">🏆</div><b>Ranked seasons</b><p>Optional weekly competition. Entry costs the GPLS price of 32M coins, and every entry fee becomes prize money for the top 10. <span id="rk-live"></span></p></div>
     <div class="rule rv"><div class="ic">⚖️</div><b>No buying the top spot</b><p>Coins bought with GPLS are left out of the season rankings, fading out over 24 hours, and boosts are capped.</p></div>
+    <div class="rule rv"><div class="ic">📌</div><b>Fixed prices</b><p>Everything is priced in coins and paid at 1 GPLS = 1,000 coins. Prices don't jump when GPLS goes up or down.</p></div>
     <div class="rule rv"><div class="ic">🔍</div><b>Verified on-chain</b><p>The game server checks every payment on PulseChain before crediting it. Each transaction counts once.</p></div>
   </div>
   <p class="disclaim rv">GPLS is a utility token for the game, not an investment. Its price can go to zero, there is no promised return, and nothing here is financial advice. In-game coins are fictional and have no cash value. See the <a href="terms">Terms</a>.</p>
@@ -586,14 +589,15 @@ function coinCalc(){
 }
 $('#stake').addEventListener('input', stakeCalc); $('#coins').addEventListener('input', coinCalc); stakeCalc(); coinCalc();
 let SHOP = [
-  { id:'ceo', icon:'👔', name:'Extra CEOs', desc:'Zainab, Daniel, Priya, Kai or Lars at your desk', price:'1,500 each' },
-  { id:'boost_24h', icon:'⚡', name:'Overclock 24h', desc:'+50% block income for 24 hours of real time', price:'800' },
-  { id:'coins', icon:'🪙', name:'Coin packs', desc:'Any amount, at 1 GPLS = 1,000 coins', price:'from 1' },
-  { id:'founder_pack', icon:'💎', name:'Founder Pack', desc:'Chrome racks, obsidian walls, a PulseChain-pink accent and a Founder badge', price:'1,000' },
-  { id:'night_shift', icon:'🌙', name:'Night Shift Contract', desc:'Offline earnings run for 16 hours instead of 8', price:'2,500' },
-  { id:'crew_bunk', icon:'🛏️', name:'Crew Bunk', desc:'One extra technician slot in every era', price:'2,500' },
+  { id:'ceo', icon:'👔', name:'Extra CEOs', desc:'Zainab, Daniel, Priya, Kai or Lars at your desk', price:'1,500 each', coins:1.5e6 },
+  { id:'boost_24h', icon:'⚡', name:'Overclock 24h', desc:'+50% block income for 24 hours of real time', price:'800', coins:8e5 },
+  { id:'coins', icon:'🪙', name:'Coin packs', desc:'Any amount, at 1 GPLS = 1,000 coins', price:'from 1', coins:1e3 },
+  { id:'founder_pack', icon:'💎', name:'Founder Pack', desc:'Chrome racks, obsidian walls, a PulseChain-pink accent and a Founder badge', price:'1,000', coins:1e6 },
+  { id:'night_shift', icon:'🌙', name:'Night Shift Contract', desc:'Offline earnings run for 16 hours instead of 8', price:'2,500', coins:2.5e6 },
+  { id:'crew_bunk', icon:'🛏️', name:'Crew Bunk', desc:'One extra technician slot in every era', price:'2,500', coins:2.5e6 },
+  { id:'ranked', icon:'🏆', name:'Ranked season entry', desc:'One week; every entry fee goes to the prize pool', price:'32,000', coins:32e6 },
 ];
-const renderShop = () => $('#uses').innerHTML = SHOP.map(s => `<tr><td>${s.icon}</td><td><b>${esc(s.name)}</b><small>${esc(s.desc)}</small></td><td class="p">${esc(s.price)}</td></tr>`).join('');
+const renderShop = () => $('#uses').innerHTML = SHOP.map(s => `<tr><td>${s.icon}</td><td><b>${esc(s.name)}</b><small>${esc(s.desc)}</small></td><td class="p">${esc(s.price)}<small>${short(s.coins)} coins</small></td></tr>`).join('');
 renderShop();
 
 // ------------------------------------------------------------------ live data from the game server (all optional)
@@ -609,9 +613,9 @@ sb('gpls_config?select=*&limit=1').then(([c]) => {
   }
   renderShop();
 }).catch(() => {});
-sb('gpls_shop?select=id,name,description,price_gpls,kind,active&order=sort').then(rows => {
+sb('gpls_shop?select=id,name,description,price_gpls,price_coins,kind,active&order=sort').then(rows => {
   const by = Object.fromEntries((rows || []).filter(r => r.active !== false).map(r => [r.id, r]));
-  SHOP.forEach(s => { const r = by[s.id]; if (r && s.id !== 'coins'){ s.name = r.name; s.desc = r.description || s.desc; s.price = fmt(+r.price_gpls); } });
+  SHOP.forEach(s => { const r = by[s.id]; if (r && s.id !== 'coins'){ s.name = r.name; s.desc = r.description || s.desc; s.price = fmt(+r.price_gpls); if (r.price_coins) s.coins = +r.price_coins; } });
   const ceo = Object.values(by).find(r => /^ceo_/.test(r.id)); if (ceo) SHOP[0].price = fmt(+ceo.price_gpls) + ' each';
   renderShop();
 }).catch(() => {});

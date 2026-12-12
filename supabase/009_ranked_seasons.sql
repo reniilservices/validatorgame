@@ -1,6 +1,6 @@
 -- 009: ranked seasons with a GPLS entry fee.
 -- Free play is unchanged. Ranked seasons are optional, weekly, and global (same dates for everyone).
--- The entry fee is the GPLS price of 32M in-game coins (one validator's stake) unless ranked_fee_gpls is set.
+-- The entry fee is set in coins (32M, one validator's stake) and paid in GPLS at the fixed 1,000 coins per GPLS: 32,000 GPLS.
 -- Every entry fee goes into the SeasonPrizePool contract as that season's prize money (no cut).
 -- Players are ranked by how much their net worth grows during the season (bought coins already excluded by submit_save),
 -- so new and old companies compete fairly.
@@ -8,7 +8,7 @@
 alter table public.gpls_config
   add column if not exists ranked_pool       text,                                        -- SeasonPrizePool address (lowercase)
   add column if not exists ranked_open       boolean not null default true,
-  add column if not exists ranked_fee_gpls   numeric check (ranked_fee_gpls is null or ranked_fee_gpls > 0),  -- null = cost of 32M coins
+  add column if not exists ranked_fee_coins  numeric not null default 32000000 check (ranked_fee_coins > 0),  -- paid in GPLS at 1,000 coins per GPLS
   add column if not exists ranked_days       int not null default 7 check (ranked_days between 1 and 60),
   add column if not exists ranked_anchor     timestamptz not null default '2026-12-14T00:00:00Z',   -- season 1 starts here (a Monday)
   add column if not exists ranked_shares     jsonb not null default '[30,20,12,9,7,6,5,4,4,3]', -- % for 1st, 2nd, ...

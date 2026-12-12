@@ -49,7 +49,8 @@ function seasonAt(cfg: any, t = Date.now()) {
   const n = Math.floor((t - a) / len) + 1;
   return { n, starts: new Date(a + (n - 1) * len).toISOString(), ends: new Date(a + n * len).toISOString() };
 }
-const feeGpls = (cfg: any) => cfg.ranked_fee_gpls ? String(cfg.ranked_fee_gpls) : String(Math.ceil(VSTAKE / Math.max(1e-9, +cfg.coins_per_gpls || 1000)));
+// fee is set in coins and converted at the fixed ratio (never from GPLS's market price)
+const feeGpls = (cfg: any) => String(Math.ceil((+cfg.ranked_fee_coins || VSTAKE) / (+cfg.coins_per_gpls || 1000)));
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
@@ -57,7 +58,7 @@ Deno.serve(async (req) => {
   const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
   let body: any = {};
   try { body = await req.json(); } catch { /* empty */ }
-  const { data: cfg } = await admin.from('gpls_config').select('token, coins_per_gpls, ranked_pool, ranked_open, ranked_fee_gpls, ranked_days, ranked_anchor, ranked_shares, ranked_claim_days').eq('id', 1).maybeSingle();
+  const { data: cfg } = await admin.from('gpls_config').select('token, coins_per_gpls, ranked_pool, ranked_open, ranked_fee_coins, ranked_days, ranked_anchor, ranked_shares, ranked_claim_days').eq('id', 1).maybeSingle();
   if (!cfg) return json({ ok: false, reason: 'Ranked seasons are not set up.' }, 409);
   const live = !!(cfg.token && cfg.ranked_pool && cfg.ranked_open);
   const cur = seasonAt(cfg), fee = feeGpls(cfg);
