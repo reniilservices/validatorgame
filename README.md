@@ -133,3 +133,22 @@ The game contract doesn't burn GPLS. Liberty Launch already burns 1% of every bu
 - The landing page reads live data with the publishable key: `gpls_config` (token address, buy link, coin rate, staking boost), `gpls_shop` (prices), `world_companies` and `leaderboard`. Anything it can't read falls back to the built-in text.
 - When GPLS launches, set `gpls_config.token` (and `buy_url`) and the page switches from "Launching soon" to the contract address and a Buy button.
 - Images in `img/` and `trailer.mp4` (720p web cut) come from the trailer scripts.
+
+## Ranked seasons (GPLS entry, prize pool)
+
+Optional weekly seasons for real players. Free play is unchanged; the old in-game hourly season is now the "practice season".
+
+- **Entry fee:** the GPLS price of 32M coins (one validator's stake): `ceil(32,000,000 / coins_per_gpls)`, so 32,000 GPLS at 1,000 coins per GPLS. Set `gpls_config.ranked_fee_gpls` to override.
+- **Prize money:** players pay `SeasonPrizePool.enter(season, amount)`. 100% of entry fees stay in the contract as that season's prize. Anyone can add more with `fund`. The owner has no withdraw: GPLS only leaves through winners' `claim`, and unclaimed prizes roll back into the pool after the claim window.
+- **Ranking:** growth in net worth during the season (end minus net worth when you entered). `submit_save` already leaves bought coins out, so buying can't climb the board. Top 10 split the pot 30/20/12/9/7/6/5/4/4/3 % (`ranked_shares`); with fewer players the used shares are scaled up.
+- **Dates:** global weekly seasons starting Monday 00:00 UTC (`ranked_anchor` 2026-12-14, `ranked_days` 7).
+
+Setup after GPLS graduates:
+1. Deploy `contracts/SeasonPrizePool.sol` with the GPLS address (constructor `token`). Make a multisig the owner.
+2. Apply `supabase/009_ranked_seasons.sql`, deploy `supabase/functions/ranked` (`--no-verify-jwt`; it checks users itself), and set the secret `RANKED_ADMIN_KEY`.
+3. Set `gpls_config.ranked_pool` to the contract address (lowercase).
+4. Each Monday close last week's season: `POST /functions/v1/ranked` with header `x-admin-key` and body `{"action":"close","season":N}`. It returns the Merkle root and total. Then call `publishSeason(N, root, total, deadline)` from the owner wallet, and winners can claim in the game (Company tab).
+
+Tests: `contracts/test/prizepool-test.mjs` (contract + Merkle claims on a local chain), the `ranked` function was tested against a fake database for wrong payments, reused transactions, season checks, ranking and closing.
+
+Legal: paid-entry prize contests are restricted in some US states and countries. The Terms limit entry to adults where it's lawful; get a lawyer's view before opening ranked seasons.

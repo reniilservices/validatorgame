@@ -7,11 +7,13 @@ import {MerkleProof} from "@openzeppelin/contracts/utils/cryptography/MerkleProo
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 
-/// @title Validator Tycoon — Season Prize Pool
-/// @notice Holds a stablecoin (e.g. bridged USDC/DAI on PulseChain) funded from game revenue and sponsors.
-///         Entry to the game is free; prizes go to the top of each season's leaderboard.
-///         After a season ends, the owner publishes a Merkle root of (season, player, amount) and
-///         winners claim their own prize. Unclaimed funds can be swept after the claim window.
+/// @title Validator Tycoon — Season Prize Pool (GPLS)
+/// @notice Holds the prize money for ranked seasons, in GPLS. The game itself is free; ranked seasons are optional.
+///         Players enter a ranked season with `enter(season, amount)`: the whole entry fee stays in this contract as
+///         prize money (no cut). Anyone can also add prize money with `fund`.
+///         After a season ends, the owner publishes a Merkle root of (season, player, amount) and winners claim
+///         their own prize. Unclaimed prizes return to the pool after the claim window and roll into later seasons.
+///         The owner can't take money out: GPLS only leaves through `claim`.
 contract SeasonPrizePool is Ownable, ReentrancyGuard {
     using SafeERC20 for IERC20;
 
@@ -27,8 +29,10 @@ contract SeasonPrizePool is Ownable, ReentrancyGuard {
     mapping(uint256 => Season) public seasons;
     mapping(uint256 => mapping(address => bool)) public hasClaimed;
     uint256 public committed; // allocated but not yet claimed or swept
+    mapping(uint256 => uint256) public entries; // entry fees paid into each season
 
     event Funded(address indexed from, uint256 amount);
+    event Entered(uint256 indexed season, address indexed player, uint256 amount);
     event SeasonPublished(uint256 indexed season, bytes32 root, uint256 total, uint64 deadline);
     event PrizeClaimed(uint256 indexed season, address indexed player, uint256 amount);
     event Swept(uint256 indexed season, uint256 amount);
@@ -48,6 +52,14 @@ contract SeasonPrizePool is Ownable, ReentrancyGuard {
     function fund(uint256 amount) external {
         token.safeTransferFrom(msg.sender, address(this), amount);
         emit Funded(msg.sender, amount);
+    }
+
+    /// @notice Pay a ranked season's entry fee. The game server checks the season number and the amount.
+    function enter(uint256 season, uint256 amount) external nonReentrant {
+        require(amount > 0, "zero");
+        token.safeTransferFrom(msg.sender, address(this), amount);
+        entries[season] += amount;
+        emit Entered(season, msg.sender, amount);
     }
 
     function available() public view returns (uint256) {

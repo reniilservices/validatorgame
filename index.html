@@ -189,11 +189,12 @@ input[type=range]::-moz-range-thumb{width:24px;height:24px;border:0;border-radiu
 .uses td:first-child{font-size:22px;width:40px}
 .uses td.p{text-align:right;font-family:var(--mono);color:var(--cyan);white-space:nowrap}
 .uses small{color:var(--dim);display:block}
-.rules{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:22px}
+.rules{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:22px}
 .rule{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px}
 .rule b{display:block;font-size:17px;margin:8px 0 4px}.rule p{margin:0;color:var(--dim);font-size:14.5px}
 .rule .ic{font-size:26px}
-@media (max-width:900px){ .rules{grid-template-columns:1fr} }
+@media (max-width:1000px){ .rules{grid-template-columns:1fr 1fr} }
+@media (max-width:600px){ .rules{grid-template-columns:1fr} }
 .disclaim{margin-top:26px;font-size:13.5px;color:var(--dim);border-left:3px solid var(--pink);padding:4px 0 4px 14px}
 
 /* real */
@@ -410,6 +411,7 @@ footer .small{width:100%;font-size:12.5px;opacity:.8}
 
   <div class="rules">
     <div class="rule rv"><div class="ic">🎮</div><b>Free to play, always</b><p>You never need GPLS to play. Everything in the core game is earned with in-game coins.</p></div>
+    <div class="rule rv"><div class="ic">🏆</div><b>Ranked seasons</b><p>Optional weekly competition. Entry costs the GPLS price of 32M coins, and every entry fee becomes prize money for the top 10. <span id="rk-live"></span></p></div>
     <div class="rule rv"><div class="ic">⚖️</div><b>No buying the top spot</b><p>Coins bought with GPLS are left out of the season rankings, fading out over 24 hours, and boosts are capped.</p></div>
     <div class="rule rv"><div class="ic">🔍</div><b>Verified on-chain</b><p>The game server checks every payment on PulseChain before crediting it. Each transaction counts once.</p></div>
   </div>
@@ -449,6 +451,7 @@ footer .small{width:100%;font-size:12.5px;opacity:.8}
     <details class="rv"><summary>Do I need a crypto wallet?</summary><p>No. Your progress saves in your browser. Connect a PulseChain wallet when you want to save in the cloud, play with real players, link real validators or use GPLS.</p></details>
     <details class="rv"><summary>Does my company keep earning while I'm away?</summary><p>Yes. When you come back, the game pays out what your validators earned offline, up to 8 hours (16 with the Night Shift Contract).</p></details>
     <details class="rv"><summary>What is GPLS and where can I get it?</summary><p>GPLS is the game's token on PulseChain. It launches on Liberty Launch, where anyone can buy it with PLS from the same bonding curve. Once it graduates it trades on LibertySwap. The contract address will be posted on this page at launch; never trust an address from anywhere else.</p></details>
+    <details class="rv"><summary>Can I earn GPLS by playing?</summary><p>Yes, in ranked seasons. They're optional and weekly: you pay an entry fee in GPLS (the price of 32M in-game coins), and every entry fee goes into the prize pool. The 10 companies that grow the most that week split it, and winners claim their GPLS straight from the prize contract. Free play stays free but doesn't pay GPLS.</p></details>
     <details class="rv"><summary>Can buying GPLS make me win?</summary><p>No. Coins bought with GPLS don't count toward season rankings at first (that fades over 24 hours) and boosts are limited. Skill and good decisions still decide the leaderboard.</p></details>
     <details class="rv"><summary>Is this a real PulseChain validator?</summary><p>The game simulates running a validator company. It is not one, and in-game coins are fictional. If you run real validators, you can link them to your company for an in-game bonus.</p></details>
     <details class="rv"><summary>Is it affiliated with PulseChain?</summary><p>No. Validator Tycoon is an independent fan-made game and is not affiliated with PulseChain or its founders.</p></details>
@@ -612,6 +615,10 @@ sb('gpls_shop?select=id,name,description,price_gpls,kind,active&order=sort').the
   const ceo = Object.values(by).find(r => /^ceo_/.test(r.id)); if (ceo) SHOP[0].price = fmt(+ceo.price_gpls) + ' each';
   renderShop();
 }).catch(() => {});
+fetch(`${SITE.sb}/functions/v1/ranked`, { method:'POST', headers:{ apikey:SITE.key, Authorization:'Bearer ' + SITE.key, 'content-type':'application/json' }, body:'{"action":"status"}' })
+  .then(r => r.json()).then(st => { if (!st || !st.ok) return;
+    const pool = st.prize_units ? Number(BigInt(st.prize_units) / 10n**18n) : 0, n = (st.board[0] && st.board[0].entrants) || 0;
+    $('#rk-live').textContent = st.live ? `Season ${st.season}: ${fmt(n)} entered, ${fmt(pool)} GPLS in the pot.` : `Entry: ${fmt(+st.fee_gpls)} GPLS once GPLS launches.`; }).catch(() => {});
 $('#copyca').addEventListener('click', () => navigator.clipboard.writeText($('#caddr').textContent).then(() => toast('Contract address copied')));
 
 sb('world_companies?select=validators,city&limit=1000').then(rows => {
