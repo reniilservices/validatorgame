@@ -21,10 +21,10 @@ export function createClient(){ return {
   auth:{ getUser: async jwt => users[jwt] ? { data:{ user:users[jwt] }, error:null } : { data:{ user:null }, error:{ message:'bad jwt' } } },
   from: t => new Q(t),
   rpc: async (fn, a) => {
-    if (fn === 'ranked_board'){ const b = T('ranked_entries').filter(e => e.season === a.p_season).map(e => { const p = T('players').find(x => x.id === e.player_id);
-      return { company_name:p.company_name, growth:Math.max(0, (e.end_worth ?? p.net_worth) - e.start_worth) }; }).sort((x, y) => y.growth - x.growth);
+    if (fn === 'ranked_board'){ const b = T('ranked_entries').filter(e => e.season === a.p_season && (e.league ?? 2) === a.p_league).map(e => { const p = T('players').find(x => x.id === e.player_id);
+      return { company_name:p.company_name, growth:Math.max(0, (e.end_earned ?? p.earned_total) - e.start_earned) }; }).sort((x, y) => y.growth - x.growth);
       return { data:b.map((r, i) => ({ rank:i+1, ...r, entrants:b.length })), error:null }; }
     if (fn === 'free_board'){ const b = T('week_snapshots').filter(w => w.season === a.p_season).map(w => { const p = T('players').find(x => x.id === w.player_id);
-      return { company_name:p.company_name, growth:Math.max(0, p.net_worth - w.net_worth) }; }).sort((x, y) => y.growth - x.growth);
+      return { company_name:p.company_name, growth:Math.max(0, p.earned_total - w.earned) }; }).sort((x, y) => y.growth - x.growth);
       return { data:b.map((r, i) => ({ rank:i+1, ...r })), error:null }; }
     return { data:null, error:{ message:'?' } }; } }; }

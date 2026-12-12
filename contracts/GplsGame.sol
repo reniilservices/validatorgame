@@ -66,6 +66,7 @@ contract GplsGame {
     event PrizeShareChanged(address pool, uint256 bps);
     event CooldownChanged(uint256 secs);
     event OwnerChanged(address owner);
+    event OwnershipOffered(address next);
 
     modifier onlyOwner() { require(msg.sender == owner, "owner only"); _; }
     modifier nonReentrant() { require(locked == 1, "reentrant"); locked = 2; _; locked = 1; }
@@ -126,8 +127,8 @@ contract GplsGame {
         stakedOf[msg.sender] -= amount; totalStaked -= amount;
         rewardDebt[msg.sender] = stakedOf[msg.sender] * accRewardPerToken / 1e18;
         uint256 penalty = amount * penaltyBps / 10_000;
-        if (penalty > 0) require(gpls.transfer(treasury, penalty), "transfer failed");
-        require(gpls.transfer(msg.sender, amount - penalty), "transfer failed");
+        if (penalty > 0) _send(treasury, penalty);
+        _send(msg.sender, amount - penalty);
         emit InstantUnstake(msg.sender, amount, penalty);
     }
 
@@ -136,7 +137,7 @@ contract GplsGame {
         require(p.amount > 0, "nothing pending");
         require(block.timestamp >= p.unlockAt, "cooling down");
         delete pendingOf[msg.sender];
-        require(gpls.transfer(msg.sender, p.amount), "transfer failed");
+        _send(msg.sender, p.amount);
         emit Withdrawn(msg.sender, p.amount);
     }
 
@@ -150,7 +151,7 @@ contract GplsGame {
         uint256 amt = unclaimed[msg.sender];
         require(amt > 0, "nothing to claim");
         unclaimed[msg.sender] = 0;
-        require(gpls.transfer(msg.sender, amt), "transfer failed");
+        _send(msg.sender, amt);
         emit RewardClaimed(msg.sender, amt);
     }
     function _settle(address who) private {
@@ -167,9 +168,14 @@ contract GplsGame {
     }
     function setPenaltyBps(uint256 bps) external onlyOwner { require(bps <= MAX_PENALTY_BPS, "max 20%"); penaltyBps = bps; emit PenaltyChanged(bps); }
     function setCooldown(uint256 secs) external onlyOwner { require(secs <= MAX_COOLDOWN, "max 30 days"); cooldown = secs; emit CooldownChanged(secs); }
-    function transferOwnership(address next) external onlyOwner { pendingOwner = next; }
+    function transferOwnership(address next) external onlyOwner { pendingOwner = next; emit OwnershipOffered(next); }
     function acceptOwnership() external { require(msg.sender == pendingOwner, "not pending"); owner = msg.sender; pendingOwner = address(0); emit OwnerChanged(msg.sender); }
 
+    // works with tokens that return true, return nothing, or revert
+    function _send(address to, uint256 amount) private {
+        (bool ok, bytes memory ret) = address(gpls).call(abi.encodeWithSelector(IERC20.transfer.selector, to, amount));
+        require(ok && (ret.length == 0 || abi.decode(ret, (bool))), "GPLS transfer failed");
+    }
     function _pull(address from, address to, uint256 amount) private {
         (bool ok, bytes memory ret) = address(gpls).call(abi.encodeWithSelector(IERC20.transferFrom.selector, from, to, amount));
         require(ok && (ret.length == 0 || abi.decode(ret, (bool))), "GPLS transfer failed");

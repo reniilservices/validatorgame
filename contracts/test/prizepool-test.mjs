@@ -20,7 +20,7 @@ const PA = await pool.getAddress(), E = 10n**18n, GAS = { gasLimit: 500000 }, f 
 const ev = pool.interface.getEvent('Entered'); console.log('Entered topic', ev.topicHash, '| enter selector', pool.interface.getFunction('enter').selector, '| claim selector', pool.interface.getFunction('claim').selector);
 // 5 players each enter season 1 with 32,000 GPLS
 for (const p of players){ await (await tk.transfer(p.address, 40000n*E)).wait(); await (await tk.connect(p).approve(PA, 32000n*E)).wait();
-  const r = await (await pool.connect(p).enter(1, 32000n*E, GAS)).wait(); if (p === players[0]) console.log('Entered log topics', r.logs.find(l=>l.address===PA).topics.length, 'season topic', r.logs.find(l=>l.address===PA).topics[1]); }
+  const r = await (await pool.connect(p).enter(1, 2, 32000n*E, GAS)).wait(); if (p === players[0]) console.log('Entered log topics', r.logs.find(l=>l.address===PA).topics.length, 'season topic', r.logs.find(l=>l.address===PA).topics[1]); }
 console.log('season 1 entries', f(await pool.entries(1)), '| pool holds', f(await tk.balanceOf(PA)));
 // server: 5 ranked players, 10-way split scaled to 5
 const shares = [30,20,12,9,7,6,5,4,4,3], amounts = split(160000n*E, shares, players.length);

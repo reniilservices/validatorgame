@@ -631,7 +631,7 @@ const actions = {
   realFind(){ realCall('discover'); }, realRefresh(){ realCall('refresh'); },
   realUnlink(i){ realCall('unlink', { ids:[i] }); },
   realGuide(){ showRealGuide(); },
-  rankedEnter(){ rankedEnter(); }, rankedClaim(a){ rankedClaim(a); }, rankedRefresh(){ ranked.t = 0; rankedLoad(true); },
+  rankedEnter(a){ rankedEnter(a); }, rankedClaim(a){ rankedClaim(a); }, rankedRefresh(){ ranked.t = 0; rankedLoad(true); },
   gplsBuy(id){ gplsPay(id); }, gplsRefresh(){ gplsLoad(true); }, gplsAbout(){ showGplsAbout(); },
   gplsStake(){ gplsStakeTx('stake'); }, gplsUnstake(){ gplsStakeTx('unstake'); }, gplsWithdraw(){ gplsStakeTx('withdraw'); }, gplsClaim(){ gplsStakeTx('claim'); }, gplsUnstakeNow(){ gplsStakeTx('instant'); },
   async projNew(){ const name = (document.getElementById('pj_name')?.value || '').trim(); const g = guild(S.guildId);
@@ -1553,16 +1553,17 @@ async function rankedLoad(force = false){
 }
 const timeLeft = iso => { const ms = new Date(iso).getTime() - Date.now(); if (ms <= 0) return 'ending now'; const d = Math.floor(ms / 86400e3), h = Math.floor(ms % 86400e3 / 3600e3), m = Math.floor(ms % 3600e3 / 60e3);
   return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`; };
-async function rankedEnter(){
+async function rankedEnter(league){
   const st = ranked.st; if (!st || !st.live || ranked.busy || gpls.busy) return;
+  const L = (st.leagues || [])[+league]; if (!L) return;
   const wa = walletOfUser(online.user); if (!wa) return showAuth();
-  const units = gplsUnits(st.fee_gpls);
-  if (gpls.bal != null && gpls.bal < units) return showModal(`<h2>Not enough GPLS</h2><p>Entry to ranked season ${st.season} is <b>${fmtGpls(units)} GPLS</b> and your wallet holds ${fmtGpls(gpls.bal)}.</p><div class="btns"><a class="btn" href="${esc(gpls.cfg.buy_url)}" target="_blank" rel="noopener">Get GPLS</a><button class="btn ghost" data-act="closeModal">Close</button></div>`);
+  const units = gplsUnits(L.fee_gpls);
+  if (gpls.bal != null && gpls.bal < units) return showModal(`<h2>Not enough GPLS</h2><p>The ${esc(L.name)} league entry is <b>${fmtGpls(units)} GPLS</b> and your wallet holds ${fmtGpls(gpls.bal)}.</p><div class="btns"><a class="btn" href="${esc(gpls.cfg.buy_url)}" target="_blank" rel="noopener">Get GPLS</a><button class="btn ghost" data-act="closeModal">Close</button></div>`);
   ranked.busy = true; ranked.msg = 'Confirm in your wallet…'; render(true);
   try {
     const prov = await walletForPayments(); await switchChain(prov, '0x171');
     await ensureAllowance(prov, wa, units, st.pool);
-    const tx = await prov.request({ method:'eth_sendTransaction', params:[{ from:wa, to:st.pool, value:'0x0', gas:'0x493e0', data:'0x23972aef' + hexPad(st.season.toString(16)) + hexPad(units.toString(16)) }] });
+    const tx = await prov.request({ method:'eth_sendTransaction', params:[{ from:wa, to:st.pool, value:'0x0', gas:'0x493e0', data:'0x9ad6c260' + hexPad(st.season.toString(16)) + hexPad(L.index.toString(16)) + hexPad(units.toString(16)) }] });
     S.rankedPending = tx; save();
     await waitReceipt(tx, 'entry');
     await rankedVerify(tx);
@@ -1575,7 +1576,7 @@ async function rankedVerify(tx){
   for (let i = 0; i < 20; i++){
     ranked.msg = 'Checking your entry on PulseChain…'; render(true);
     const { data, error } = await withTimeout(online.sb.functions.invoke('ranked', { body:{ action:'enter', tx } }), 30000).catch(e => ({ error:e }));
-    if (data && data.ok){ delete S.rankedPending; save(); ranked.msg = `You're in ranked season ${data.season}. Good luck!`; log('🏆 ' + ranked.msg, 'good'); ranked.t = 0; await rankedLoad(true); return; }
+    if (data && data.ok){ delete S.rankedPending; save(); const ln = ((ranked.st && ranked.st.leagues) || [])[data.league]; ranked.msg = `You're in the ${ln ? ln.name : ''} league for ranked season ${data.season}. Good luck!`; log('🏆 ' + ranked.msg, 'good'); ranked.t = 0; await rankedLoad(true); return; }
     if (!(data && data.pending)){ ranked.msg = (data && data.reason) || (error && error.message) || 'Could not check the entry.'; return; }
     await new Promise(r => setTimeout(r, 4000));
   }
@@ -1606,7 +1607,7 @@ async function rankedClaim(season){
 // one line per reward kind in a weekly payout
 function payoutParts(x){
   const out = [];
-  if (x.ranked) out.push(`🏆 Ranked #${x.ranked.rank}: ${fmt(+x.ranked.gpls)}`);
+  if (x.ranked) out.push(`🏆 ${x.ranked.league ? x.ranked.league + ' league' : 'Ranked'} #${x.ranked.rank}: ${fmt(+x.ranked.gpls)}`);
   if (x.free) out.push(`🎁 Free weekly #${x.free.rank}: ${fmt(+x.free.gpls)}`);
   for (const a of x.achievements || []) out.push(`⭐ ${a.name}: ${fmt(+a.gpls)}`);
   if (x.validators) out.push(`⛓️ ${x.validators.count} real validator${x.validators.count === 1 ? '' : 's'}: ${fmt(+x.validators.gpls)}`);
@@ -1616,7 +1617,7 @@ function earnSection(){
   const st = ranked.st; if (!online.sb || !online.user || !st || !st.free) return '';
   const F = st.free, me = st.me || {}, el = me.eligible || {}, wa = walletOfUser(online.user);
   const paid = new Set((me.achievements_paid || []).map(a => a.ach_id));
-  const ageOk = (el.account_days || 0) >= (F.min_account_days || 7), daysOk = (el.week_days || 0) >= (F.min_active_days || 3);
+  const ageOk = (el.account_days || 0) >= (F.min_account_days || 7), daysOk = (el.week_days || 0) >= (F.min_active_days || 3), staker = !!el.staker;
   const progress = { rack_room:[S.era, 1], data_hall:[S.era, 2], campus:[S.era, 3], outages_100:[S.stats.outagesSurvived, 100], blocks_500:[S.stats.proposed, 500],
     streak_7:[el.streak || 0, 7], real_node:[realHealthy().length, 1] };
   const achRows = (F.achievements || []).map(a => { const [have, need] = progress[a.id] || [0, 1], done = have >= need;
@@ -1627,38 +1628,40 @@ function earnSection(){
       : !p.published ? '<span class="tag">PUBLISHING</span>' : wait ? `<span class="tag">IN ${esc(timeLeft(p.claim_from))}</span>` : `<button class="btn sm" data-act="rankedClaim" data-arg="${p.season}" ${ranked.busy ? 'disabled' : ''}>Claim</button>`}</div>`; }).join('');
   return `<div class="sec"><h3>🎁 Earn GPLS free</h3><div class="card" style="border-color:rgba(60,242,154,.4)">
     <div class="desc">${st.live ? '' : '<span class="tag">STARTS AFTER LAUNCH</span> '}No entry fee. Paid every Monday from the rewards pool, which gets 20% of every GPLS purchase. ${wa ? '' : '<b>Connect a wallet to earn.</b>'}</div>
-    <div class="kv"><span>Account age</span><span>${ageOk ? '✅' : '⏳'} ${el.account_days || 0} / ${F.min_account_days} days</span></div>
-    <div class="kv"><span>Days played this week</span><span>${daysOk ? '✅' : '⏳'} ${el.week_days || 0} / ${F.min_active_days}</span></div>
+    <div class="kv"><span>GPLS staked</span><span>${staker ? '✅' : '⏳'} ${fmt(+(el.staked_gpls || 0))} / ${fmt(F.min_stake_gpls || 100)}</span></div>
+    <div class="desc">${staker ? '<b>You qualify as a staker.</b> No other checks needed.' : `Stake ${fmt(F.min_stake_gpls || 100)} GPLS to qualify at once, or meet both of these:`}</div>
+    ${staker ? '' : `<div class="kv"><span>Account age</span><span>${ageOk ? '✅' : '⏳'} ${el.account_days || 0} / ${F.min_account_days} days</span></div>
+    <div class="kv"><span>Days played this week</span><span>${daysOk ? '✅' : '⏳'} ${el.week_days || 0} / ${F.min_active_days}</span></div>`}
     <div class="desc" style="margin:8px 0 2px;font-weight:600">Free weekly prize · ${fmt(F.prize_gpls)} GPLS to the top 10 growers</div>
     ${fb || '<div class="desc">Standings appear as players grow this week.</div>'}
     <div class="desc" style="margin:8px 0 2px;font-weight:600">Achievements (once per wallet)</div>${achRows}
+    ${staker ? '' : `<div class="note">Without a stake, achievements also need a wallet with at least ${F.min_wallet_txs || 5} PulseChain transactions.</div>`}
     <div class="desc" style="margin:8px 0 2px;font-weight:600">Real validators</div>
     <div class="desc">${fmt(F.validator_gpls)} GPLS a week for each healthy real PulseChain validator you've linked (up to ${F.validator_max}). You have ${realHealthy().length}.</div>
     ${pays ? `<div class="desc" style="margin:8px 0 2px;font-weight:600">Your weekly rewards</div>${pays}` : ''}
     ${ranked.msg ? `<div class="desc">${esc(ranked.msg)}</div>` : ''}
-    <div class="note" style="margin-top:6px">Rewards are worked out from the server's copy of your game. When the pool is low, the free prize shrinks and achievements wait for a later week. Claim within 30 days with this wallet.</div>
+    <div class="note" style="margin-top:6px">Rewards count only progress the server has checked since your account joined, and coins you earn (not buy). When the pool is low, the free prize shrinks and achievements wait for a later week. Claim within 30 days with this wallet.</div>
   </div></div>`;
 }
 function rankedSection(){
   if (!online.sb || !online.user) return '';
   const st = ranked.st;
   if (!st) { rankedLoad(); return ''; }
-  const wa = walletOfUser(online.user), feeU = gplsUnits(st.fee_gpls);
-  const shares = (st.shares || []).slice(0, 3).join('% / ') + '%';
-  const board = (st.board || []).slice(0, 10).map(r => `<div class="lb ${st.me && st.me.entered && r.company_name === S.company ? 'me' : ''}"><span>#${r.rank} ${esc(r.company_name)}</span><span class="mono">+${fmt(+r.growth)}</span></div>`).join('');
-  const entered = st.me && st.me.entered;
+  if (!Array.isArray(st.leagues)) return '';
+  const wa = walletOfUser(online.user), me = st.me || {}, shares = (st.shares || []).slice(0, 3).join('% / ') + '%';
+  const rows = st.leagues.map(L => { const feeU = gplsUnits(L.fee_gpls), mine = me.entered && me.league === L.index;
+    const top = (L.board || []).slice(0, 3).map(r => `<div class="lb ${mine && r.company_name === S.company ? 'me' : ''}"><span>#${r.rank} ${esc(r.company_name)}</span><span class="mono">+${fmt(+r.growth)}</span></div>`).join('');
+    return `<div class="card" style="margin-top:6px;${mine ? 'border-color:rgba(60,242,154,.6)' : ''}">
+      <div class="row"><div><div class="name">${esc(L.name)} league ${mine ? '<span class="tag good">ENTERED</span>' : ''}</div><div class="desc">Entry ${fmtGpls(feeU)} GPLS (${coinsFor(feeU)} coins) · pot ${L.prize_units != null ? fmtGpls(BigInt(L.prize_units)) : '0'} GPLS · ${L.entrants || 0} entered</div></div>
+      ${st.live && !me.entered ? `<button class="btn sm" data-act="rankedEnter" data-arg="${L.index}" ${!wa || ranked.busy || gpls.busy ? 'disabled' : ''}>Enter</button>` : ''}</div>${top}</div>`; }).join('');
   return `<div class="sec"><h3>🏆 Ranked season ${st.season} · ends in ${timeLeft(st.ends_at)}</h3><div class="card" style="border-color:rgba(255,200,61,.45)">
-    <div class="desc">Optional weekly competition against real players. Entry costs the GPLS price of <b>32M coins</b> (one validator's stake), and <b>every entry fee becomes prize money</b>. Ranked by how much your net worth grows this season. Top 10 split the pot (${esc(shares)}…).</div>
-    <div class="kv"><span>Entry fee</span><span>${fmtGpls(feeU)} GPLS (${coinsFor(feeU)} coins)</span></div>
-    <div class="kv"><span>Prize pool</span><span>${st.prize_units != null ? fmtGpls(BigInt(st.prize_units)) + ' GPLS' : '—'}</span></div>
-    <div class="kv"><span>Players entered</span><span>${(st.board[0] && st.board[0].entrants) || 0}</span></div>
-    ${!st.live ? '<div class="desc" style="margin-top:6px"><span class="tag">OPENS AFTER LAUNCH</span> Ranked seasons open once GPLS has launched.</div>'
-      : entered ? '<div class="desc" style="margin-top:6px"><span class="tag good">ENTERED</span> You\'re in this season. Grow your company to climb.</div>'
-      : `<div class="btns"><button class="btn" data-act="rankedEnter" ${!wa || ranked.busy || gpls.busy ? 'disabled' : ''}>Enter for ${fmtGpls(feeU)} GPLS</button></div>${wa ? '' : '<div class="desc">Connect a wallet to enter.</div>'}`}
-    ${board ? `<div class="desc" style="margin:8px 0 2px;font-weight:600">Standings (growth this season)</div>${board}` : ''}
+    <div class="desc">Optional weekly competition against real players, in three leagues. <b>Every entry fee becomes prize money</b> for that league's top 10 (${esc(shares)}…). Ranked by coins you earn this season, counted by the server. Enter one league a week.</div>
+    ${!st.live ? '<div class="desc" style="margin-top:6px"><span class="tag">OPENS AFTER LAUNCH</span> Ranked seasons open once GPLS has launched.</div>' : ''}
+    ${rows}
+    ${!wa && st.live ? '<div class="desc">Connect a wallet to enter.</div>' : ''}
     ${ranked.msg ? `<div class="desc">${esc(ranked.msg)}</div>` : ''}
     <div class="btns"><button class="btn sm ghost" data-act="rankedRefresh">Refresh</button></div>
-    <div class="note" style="margin-top:6px">Free play never needs GPLS. Coins bought with GPLS don't count toward growth at first, and nobody can buy a better rank. Prizes arrive in Monday's rewards (below).</div>
+    <div class="note" style="margin-top:6px">Free play never needs GPLS. Coins bought with GPLS never count as earnings, so nobody can buy a better rank. Prizes arrive in Monday's rewards (below).</div>
   </div></div>`;
 }
 

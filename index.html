@@ -424,7 +424,7 @@ footer .small{width:100%;font-size:12.5px;opacity:.8}
 
   <div class="rules">
     <div class="rule rv"><div class="ic">🎮</div><b>Free to play, always</b><p>You never need GPLS to play. Everything in the core game is earned with in-game coins.</p></div>
-    <div class="rule rv"><div class="ic">🏆</div><b>Ranked seasons</b><p>Optional weekly competition. Entry costs the GPLS price of 32M coins, and every entry fee becomes prize money for the top 10. <span id="rk-live"></span></p></div>
+    <div class="rule rv"><div class="ic">🏆</div><b>Ranked leagues</b><p>Optional weekly competition in three leagues: Bronze 1,000, Silver 8,000 and Gold 32,000 GPLS. Every entry fee becomes prize money for that league's top 10. <span id="rk-live"></span></p></div>
     <div class="rule rv"><div class="ic">⚖️</div><b>No buying the top spot</b><p>Coins bought with GPLS are left out of the season rankings, fading out over 24 hours, and boosts are capped.</p></div>
     <div class="rule rv"><div class="ic">📌</div><b>Fixed prices</b><p>Everything is priced in coins and paid at 1 GPLS = 1,000 coins. Prices don't jump when GPLS goes up or down.</p></div>
     <div class="rule rv"><div class="ic">🔍</div><b>Verified on-chain</b><p>The game server checks every payment on PulseChain before crediting it. Each transaction counts once.</p></div>
@@ -447,7 +447,7 @@ footer .small{width:100%;font-size:12.5px;opacity:.8}
   <div class="howpay rv">
     <div><b>🤖 Paid automatically</b><span>Every Monday the server works out everyone's rewards and posts them to the rewards contract. Claim in the game with one click.</span></div>
     <div><b>🛡️ Safety check</b><span>Claims open 24 hours after each payout is posted, so a wrong result can be stopped before anyone is paid.</span></div>
-    <div><b>🧑‍🤝‍🧑 Fair to real players</b><span>Free rewards need a wallet, an account at least 7 days old and 3 days of play that week. That keeps bot farms out.</span></div>
+    <div><b>🧑‍🤝‍🧑 Fair to real players</b><span>Stake 100 GPLS and you qualify straight away. Otherwise you need an account at least 7 days old and 3 days of play that week. Only progress the server has checked counts.</span></div>
   </div>
 </div></section>
 
@@ -484,8 +484,8 @@ footer .small{width:100%;font-size:12.5px;opacity:.8}
     <details class="rv"><summary>Do I need a crypto wallet?</summary><p>No. Your progress saves in your browser. Connect a PulseChain wallet when you want to save in the cloud, play with real players, link real validators or use GPLS.</p></details>
     <details class="rv"><summary>Does my company keep earning while I'm away?</summary><p>Yes. When you come back, the game pays out what your validators earned offline, up to 8 hours (16 with the Night Shift Contract).</p></details>
     <details class="rv"><summary>What is GPLS and where can I get it?</summary><p>GPLS is the game's token on PulseChain. It launches on Liberty Launch, where anyone can buy it with PLS from the same bonding curve. Once it graduates it trades on LibertySwap. The contract address will be posted on this page at launch; never trust an address from anywhere else.</p></details>
-    <details class="rv"><summary>Can I earn GPLS by playing?</summary><p>Yes, for free. Every week the 10 fastest-growing companies split a free prize, achievements pay one-time rewards, and each healthy real PulseChain validator you link earns a weekly reward. You need a wallet, an account at least 7 days old and 3 days of play that week. Rewards are paid every Monday from the rewards pool (20% of every GPLS purchase) and you claim them in the game. There are also optional ranked seasons with an entry fee, where every fee becomes prize money for the top 10.</p></details>
-    <details class="rv"><summary>Can buying GPLS make me win?</summary><p>No. Coins bought with GPLS don't count toward season rankings at first (that fades over 24 hours) and boosts are limited. Skill and good decisions still decide the leaderboard.</p></details>
+    <details class="rv"><summary>Can I earn GPLS by playing?</summary><p>Yes, for free. Every week the 10 fastest-growing companies split a free prize, achievements pay one-time rewards, and each healthy real PulseChain validator you link earns a weekly reward. You qualify by staking at least 100 GPLS, or by having an account at least 7 days old and playing on 3 days that week. Rewards are paid every Monday from the rewards pool (20% of every GPLS purchase) and you claim them in the game. There are also optional ranked leagues (Bronze 1,000, Silver 8,000, Gold 32,000 GPLS), where every entry fee becomes prize money for that league's top 10.</p></details>
+    <details class="rv"><summary>Can buying GPLS make me win?</summary><p>No. Weekly rankings count only coins you earn, checked by the server, so bought coins never help, and boosts are limited. Skill and good decisions decide the leaderboard.</p></details>
     <details class="rv"><summary>Is this a real PulseChain validator?</summary><p>The game simulates running a validator company. It is not one, and in-game coins are fictional. If you run real validators, you can link them to your company for an in-game bonus.</p></details>
     <details class="rv"><summary>Is it affiliated with PulseChain?</summary><p>No. Validator Tycoon is an independent fan-made game and is not affiliated with PulseChain or its founders.</p></details>
   </div>
@@ -625,9 +625,9 @@ let SHOP = [
   { id:'founder_pack', icon:'💎', name:'Founder Pack', desc:'Chrome racks, obsidian walls, a PulseChain-pink accent and a Founder badge', price:'1,000', coins:1e6 },
   { id:'night_shift', icon:'🌙', name:'Night Shift Contract', desc:'Offline earnings run for 16 hours instead of 8', price:'2,500', coins:2.5e6 },
   { id:'crew_bunk', icon:'🛏️', name:'Crew Bunk', desc:'One extra technician slot in every era', price:'2,500', coins:2.5e6 },
-  { id:'ranked', icon:'🏆', name:'Ranked season entry', desc:'One week; every entry fee goes to the prize pool', price:'32,000', coins:32e6 },
+  { id:'ranked', icon:'🏆', name:'Ranked league entry', desc:'Bronze, Silver or Gold, one week; every entry fee goes to that league\'s prize pot', price:'1,000 / 8,000 / 32,000', coins:1e6 },
 ];
-const renderShop = () => $('#uses').innerHTML = SHOP.map(s => `<tr><td>${s.icon}</td><td><b>${esc(s.name)}</b><small>${esc(s.desc)}</small></td><td class="p">${esc(s.price)}<small>${short(s.coins)} coins</small></td></tr>`).join('');
+const renderShop = () => $('#uses').innerHTML = SHOP.map(s => `<tr><td>${s.icon}</td><td><b>${esc(s.name)}</b><small>${esc(s.desc)}</small></td><td class="p">${esc(s.price)}<small>${s.id === 'ranked' ? '1M / 8M / 32M' : short(s.coins)} coins</small></td></tr>`).join('');
 renderShop();
 
 // ------------------------------------------------------------------ live data from the game server (all optional)

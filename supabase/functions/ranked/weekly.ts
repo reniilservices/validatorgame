@@ -12,10 +12,11 @@ export const coinsToUnits = (coins: number, rate: number) => BigInt(Math.round(c
 export type Row = { player_id: string; wallet: string; growth: number };
 export type Ach = { player_id: string; wallet: string; id: string; name: string; coins: number };
 export type Vals = { player_id: string; wallet: string; count: number };
-export type Part = { ranked?: { rank: number; units: bigint }; free?: { rank: number; units: bigint }; achievements?: { id: string; name: string; units: bigint }[]; validators?: { count: number; units: bigint } };
+export type Part = { ranked?: { league: number; rank: number; units: bigint }; free?: { rank: number; units: bigint }; achievements?: { id: string; name: string; units: bigint }[]; validators?: { count: number; units: bigint } };
 
+export type League = { league: number; pool: bigint; rows: Row[] };
 export function computeWeek(o: {
-  rate: number; rankedPool: bigint; rankedShares: number[]; ranked: Row[];
+  rate: number; leagues: League[]; rankedShares: number[];
   freePrizeCoins: number; freeShares: number[]; free: Row[];
   achievements: Ach[]; validators: Vals[]; validatorCoins: number; budget: bigint;
 }) {
@@ -25,9 +26,11 @@ export function computeWeek(o: {
     const k = w.toLowerCase(), e = out.get(k) || { player_id: pid, wallet: k, amount: 0n, parts: {} };
     e.amount += amt; fn(e.parts); out.set(k, e);
   };
-  // 1) ranked: entry fees, top N by growth
-  const ranked = [...o.ranked].sort((a, b) => b.growth - a.growth);
-  split(o.rankedPool, o.rankedShares, ranked.length).forEach((u, i) => add(ranked[i].wallet, ranked[i].player_id, u, p => p.ranked = { rank: i + 1, units: u }));
+  // 1) ranked: each league's entry fees go to that league's top N by earnings
+  for (const L of o.leagues) {
+    const ranked = [...L.rows].sort((a, b) => b.growth - a.growth);
+    split(L.pool, o.rankedShares, ranked.length).forEach((u, i) => add(ranked[i].wallet, ranked[i].player_id, u, p => p.ranked = { league: L.league, rank: i + 1, units: u }));
+  }
 
   // 2) free money, in priority order
   const start = o.budget > 0n ? o.budget : 0n;
@@ -55,15 +58,14 @@ export function computeWeek(o: {
   return { payouts, total, freeUsed: start - left, paidAch, achDeferred: paidAch.length ? 0 : o.achievements.length };
 }
 
-// achievements earned, judged from the server's copy of the save and its own records
-export function earnedAchievements(state: any, extra: { streak: number; realValidators: number }) {
-  const era = +(state?.era ?? 0), st = state?.stats || {};
+// achievements earned, judged only from numbers the server checked itself (saves.v_era, v_outages, v_proposed; see 012)
+export function earnedAchievements(v: { era: number; outages: number; proposed: number }, extra: { streak: number; realValidators: number }) {
   const got: string[] = [];
-  if (era >= 1) got.push('rack_room');
-  if (era >= 2) got.push('data_hall');
-  if (era >= 3) got.push('campus');
-  if (+st.outagesSurvived >= 100) got.push('outages_100');
-  if (+st.proposed >= 500) got.push('blocks_500');
+  if (v.era >= 1) got.push('rack_room');
+  if (v.era >= 2) got.push('data_hall');
+  if (v.era >= 3) got.push('campus');
+  if (v.outages >= 100) got.push('outages_100');
+  if (v.proposed >= 500) got.push('blocks_500');
   if (extra.streak >= 7) got.push('streak_7');
   if (extra.realValidators >= 1) got.push('real_node');
   return got;

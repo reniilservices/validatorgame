@@ -1,4 +1,7 @@
 -- 011: free ways to earn GPLS + automatic weekly payouts.
+-- Who qualifies for free rewards: a wallet, plus EITHER GPLS staked (min_stake_coins) OR an account at least
+-- min_account_days old with min_active_days of play that week. Achievements for non-stakers also need a PulseChain
+-- wallet with at least min_wallet_txs transactions. Progress is judged from server-checked numbers only (012).
 -- Money: GplsGame sends 20% of every GPLS purchase to the rewards pool (SeasonPrizePool), next to ranked entry fees.
 -- Every Monday the `ranked` Edge Function (run by pg_cron) works out each wallet's rewards for the week that ended:
 --   ranked prizes (entry fees) + free weekly prizes + achievements + real-validator rewards,
@@ -23,7 +26,9 @@ alter table public.gpls_config
     }',
   add column if not exists free_spend_pct         int     not null default 20 check (free_spend_pct between 0 and 100),  -- max share of the pool's free money paid per week
   add column if not exists min_account_days       int     not null default 7,             -- anti-bot: account age for free rewards
-  add column if not exists min_active_days        int     not null default 3;             -- anti-bot: days played in the week
+  add column if not exists min_active_days        int     not null default 3,             -- anti-bot: days played in the week
+  add column if not exists min_stake_coins        numeric not null default 100000,        -- stakers of at least this (100 GPLS) qualify without the two checks above
+  add column if not exists min_wallet_txs         int     not null default 5;             -- anti-bot: non-stakers need this many PulseChain transactions for achievements
 
 -- days each player saved a game (UTC), for streaks and "days played" checks
 create table if not exists public.player_days (
@@ -39,11 +44,11 @@ end $$;
 drop trigger if exists saves_log_day on public.saves;
 create trigger saves_log_day after insert or update on public.saves for each row execute function public.log_player_day();
 
--- net worth at the start of each week, for the free weekly leaderboard
+-- server-counted earnings at the start of each week, for the free weekly leaderboard
 create table if not exists public.week_snapshots (
   season    int not null,
   player_id uuid not null references public.players(id) on delete cascade,
-  net_worth numeric not null,
+  earned    numeric not null,
   primary key (season, player_id)
 );
 
@@ -88,10 +93,10 @@ alter table public.payouts           enable row level security;
 create or replace function public.free_board(p_season int, p_limit int default 20)
 returns table(rank bigint, company_name text, growth numeric)
 language sql stable security definer set search_path = public as $$
-  select rank() over (order by p.net_worth - w.net_worth desc), p.company_name, greatest(0, p.net_worth - w.net_worth)
+  select rank() over (order by p.earned_total - w.earned desc), p.company_name, greatest(0, p.earned_total - w.earned)
   from public.week_snapshots w join public.players p on p.id = w.player_id
   where w.season = p_season
-  order by p.net_worth - w.net_worth desc limit least(greatest(p_limit, 1), 100)
+  order by p.earned_total - w.earned desc limit least(greatest(p_limit, 1), 100)
 $$;
 revoke all on function public.free_board(int, int) from public;
 grant execute on function public.free_board(int, int) to anon, authenticated;

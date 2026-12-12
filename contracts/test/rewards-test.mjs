@@ -29,12 +29,17 @@ await (await tk.connect(C).approve(GA, 1000n*E)).wait(); await (await game.conne
 await (await tk.connect(A).approve(GA, 10000n*E)).wait(); await (await game.connect(A).pay(ethers.encodeBytes32String('ceo_joe'), 10000n*E, GAS)).wait();
 console.log('10,000 GPLS purchase → stakers', f(await game.totalRewards()), '| rewards pool', f(await tk.balanceOf(PA)), '| treasury', f(await tk.balanceOf(TR.address)));
 // ranked entries for season 1
-for (const s of [A, B]){ await (await tk.connect(s).approve(PA, 32000n*E)).wait(); await (await pool.connect(s).enter(1, 32000n*E, GAS)).wait(); }
+for (const s of [A, B]){ await (await tk.connect(s).approve(PA, 32000n*E)).wait(); await (await pool.connect(s).enter(1, 2, 32000n*E, GAS)).wait(); }
 console.log('pool now', f(await tk.balanceOf(PA)), '(64,000 entries + 2,000 from purchases)');
+await (await tk.connect(C).approve(PA, 1000n*E)).wait(); await (await pool.connect(C).enter(1, 0, 1000n*E, GAS)).wait();
+console.log('leagues week 1: bronze', f(await pool.leagueEntries(1, 0)), '| gold', f(await pool.leagueEntries(1, 2)), '| all', f(await pool.entries(1)));
+try { await (await tk.connect(C).approve(PA, 1000n*E)).wait(); await (await pool.connect(C).enter(1, 3, 1000n*E, GAS)).wait(); console.log('FAIL league 3'); } catch { console.log('unknown league refused: OK'); }
+await (await pool.transferOwnership(X.address)).wait(); console.log('two-step ownership: owner still', (await pool.owner()) === own.address, '| pending', (await pool.pendingOwner()) === X.address);
+await (await pool.connect(X).acceptOwnership()).wait(); await (await pool.connect(X).transferOwnership(own.address)).wait(); await (await pool.acceptOwnership()).wait(); console.log('ownership handed over and back: OK');
 await (await pool.setPublisher(PUB.address, 1500n*E, 86400)).wait();
 try { await (await pool.connect(X).setPublisher(X.address, 1n, 0, GAS)).wait(); console.log('FAIL'); } catch { console.log('only owner sets publisher: OK'); }
 // week 1 payout: A ranked #1 + free stuff, B ranked #2, C free prize + validator reward
-const rows = [{ player:A.address, amount:38400n*E + 300n*E }, { player:B.address, amount:25600n*E }, { player:C.address, amount:1000n*E }];
+const rows = [{ player:A.address, amount:38400n*E + 300n*E }, { player:B.address, amount:25600n*E }, { player:C.address, amount:2000n*E }];
 const total = rows.reduce((a, r) => a + r.amount, 0n), kk = b => ethers.getBytes(ethers.keccak256(b));
 let t = build(kk, 1, rows), dl = (await now()) + 30*86400;
 try { await (await pool.connect(PUB).publishSeason(1, t.root, total + 600n*E, dl, GAS)).wait(); console.log('FAIL over cap'); } catch { console.log('publisher over cap (entries + 1,500) blocked: OK'); }
@@ -49,4 +54,5 @@ for (const [i, s] of [[0, A], [1, B]].map(x => x)){ const b0 = await tk.balanceO
 await warp(31*86400);
 try { await (await pool.connect(C).claim(1, rows[2].amount, t.proofs[2], GAS)).wait(); console.log('FAIL'); } catch { console.log('claim after deadline blocked: OK'); }
 await (await pool.connect(X).sweep(1, GAS)).wait(); console.log('anyone swept unclaimed → available again', f(await pool.available()));
+const ev = pool.interface.getEvent('Entered'); console.log('Entered topic', ev.topicHash, '| enter', pool.interface.getFunction('enter').selector, '| leagueEntries', pool.interface.getFunction('leagueEntries').selector);
 process.exit(0);

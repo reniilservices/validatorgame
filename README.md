@@ -180,3 +180,22 @@ Setup:
 5. Watch each Monday's result in the `seasons` table (`publish_tx`, `publish_error`). To stop a wrong week, call `cancelSeason(week)` from the owner within 24 hours, fix, and run `close` for that week again after deleting its rows in `payouts` and `seasons`.
 
 Tests: `contracts/test/rewards-test.mjs` (purchase split, publisher cap, veto, claims, sweep on a local chain) and `supabase/functions/ranked/test-weekly.mjs` (eligibility, bots, achievements, validators, budget, Merkle tree, publish retry).
+
+## Audit fixes (Dec 2026)
+
+- **Save checks (`012_save_checks.sql`):** every save is checked against the previous one and real time (4 blocks a second at most). Counted earnings can't grow faster than the most validators the player has paid for (judged from server-counted coins), each at 40,000 coins a block, times the Hard Fork bonus; anything above is not counted, but the save is kept so honest players are never stuck. Hard Fork points only rise at a real fork. Room size, outage and block counters are clamped the same way. The server keeps its own totals: `players.earned_total` (rankings), `saves.v_era`, `v_outages`, `v_proposed` (achievements). A first save starts them at zero.
+- **Rankings use earnings, not net worth:** free weekly prize and ranked leagues rank by `earned_total` growth. Editing coins, selling assets or buying coins can't move anyone up.
+- **Stakers qualify:** a wallet with at least `min_stake_coins` (100,000 coins = 100 GPLS) staked in GplsGame qualifies for all free rewards without the account-age and days-played checks. Set it to 0 to let any stake count (bots could then qualify with dust).
+- **Anti-bot for achievements:** non-stakers also need `min_wallet_txs` (5) PulseChain transactions on their wallet.
+- **Ranked leagues:** Bronze 1M coins (1,000 GPLS), Silver 8M (8,000), Gold 32M (32,000) — `gpls_config.ranked_leagues`. Each league has its own pot (`SeasonPrizePool.leagueEntries`), `enter(season, league, amount)`.
+- **Alerts:** set `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` and/or `ALERT_WEBHOOK_URL` (Discord-style) as function secrets. Each Monday run sends what was posted, the total and the `cancelSeason` reminder, or the error.
+- **Contracts:** SeasonPrizePool uses two-step ownership (Ownable2Step); GplsGame sends all GPLS through one safe-transfer helper and logs ownership offers. Unused contracts moved to `contracts/archive/`.
+- **Known limit:** the game runs in the browser, so a cheater can still play at the best possible honest rate. Full protection would need the server to run the game itself. A staker can also stake just before a big purchase to share in it; that only dilutes other stakers' reward, nobody loses GPLS.
+
+### Launch checklist (things code can't do)
+1. Restore GitHub push access; connect the game's own Supabase account; apply migrations 005–012; deploy `gpls`, `ranked` and `validators`.
+2. Legal review: staking reward share, ranked entry fees, free rewards, US state contest rules. Fill the placeholders in `terms.html` (operator name, contact email, state, county).
+3. Outside review of `GplsGame.sol` and `SeasonPrizePool.sol`; deploy with a multisig owner.
+4. Plan the Liberty Launch campaign: no GPLS feature works until graduation (192M PLS).
+5. Seed the rewards pool (buy GPLS on the curve and send it to the pool), or announce that free rewards start after the first purchases.
+6. Each month, compare GPLS's price with item prices; change coin prices in `gpls_shop.price_coins`, never the 1,000-coin ratio.

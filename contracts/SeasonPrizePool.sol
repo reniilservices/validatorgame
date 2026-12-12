@@ -5,11 +5,12 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {MerkleProof} from "@openzeppelin/contracts/utils/cryptography/MerkleProof.sol";
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 
 /// @title Validator Tycoon — Season Prize Pool / player rewards pool (GPLS)
 /// @notice Holds the prize money for ranked seasons, in GPLS. The game itself is free; ranked seasons are optional.
-///         Money in: ranked entry fees (`enter`, 100% stays here as that season's prize), a share of every GPLS purchase
+///         Money in: ranked entry fees (`enter`, by league; 100% stays here as that league's prize for that season), a share of every GPLS purchase
 ///         (sent here by GplsGame), and anyone's `fund` or plain transfer.
 ///         Money out: once a week the game server's publisher key posts a Merkle root of (season, wallet, amount) that
 ///         combines ranked prizes, free weekly prizes, achievements and real-validator rewards. Claims open after a veto
@@ -17,7 +18,7 @@ import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol
 ///         entry fees plus `publisherCap`, so a leaked server key can't drain the pool.
 ///         Nobody can take money out except winners through `claim`. Unclaimed rewards return to the pool after the claim
 ///         window (anyone can call `sweep`) and roll into later weeks.
-contract SeasonPrizePool is Ownable, ReentrancyGuard {
+contract SeasonPrizePool is Ownable2Step, ReentrancyGuard {
     using SafeERC20 for IERC20;
 
     IERC20 public immutable token;
@@ -33,14 +34,16 @@ contract SeasonPrizePool is Ownable, ReentrancyGuard {
     mapping(uint256 => Season) public seasons;
     mapping(uint256 => mapping(address => bool)) public hasClaimed;
     uint256 public committed; // allocated but not yet claimed or swept
-    mapping(uint256 => uint256) public entries; // entry fees paid into each season
+    mapping(uint256 => uint256) public entries; // entry fees paid into each season (all leagues)
+    mapping(uint256 => mapping(uint8 => uint256)) public leagueEntries; // per league: 0 Bronze, 1 Silver, 2 Gold
+    uint8 public constant LEAGUES = 3;
     address public publisher;                   // game server key: may publish weekly results, nothing else
     uint256 public publisherCap;                // most the publisher may pay out per season on top of its entry fees
     uint64 public vetoDelay = 1 days;           // owner's window to cancel a published result before claims open
     uint64 public constant MAX_VETO_DELAY = 7 days;
 
     event Funded(address indexed from, uint256 amount);
-    event Entered(uint256 indexed season, address indexed player, uint256 amount);
+    event Entered(uint256 indexed season, address indexed player, uint256 amount, uint8 league);
     event SeasonPublished(uint256 indexed season, bytes32 root, uint256 total, uint64 deadline);
     event PrizeClaimed(uint256 indexed season, address indexed player, uint256 amount);
     event Swept(uint256 indexed season, uint256 amount);
@@ -67,12 +70,14 @@ contract SeasonPrizePool is Ownable, ReentrancyGuard {
         emit Funded(msg.sender, amount);
     }
 
-    /// @notice Pay a ranked season's entry fee. The game server checks the season number and the amount.
-    function enter(uint256 season, uint256 amount) external nonReentrant {
+    /// @notice Pay a ranked season's entry fee for one league. The game server checks the season, league and amount.
+    function enter(uint256 season, uint8 league, uint256 amount) external nonReentrant {
         require(amount > 0, "zero");
+        require(league < LEAGUES, "league");
         token.safeTransferFrom(msg.sender, address(this), amount);
         entries[season] += amount;
-        emit Entered(season, msg.sender, amount);
+        leagueEntries[season][league] += amount;
+        emit Entered(season, msg.sender, amount, league);
     }
 
     function available() public view returns (uint256) {
