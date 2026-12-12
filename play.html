@@ -170,7 +170,8 @@ const PROPOSE_CHANCE = 0.10;
 const PROPOSE_FEE = 0.0015;           // proposer fees (fraction of 32M), boosted by mania. No fee burn: same payout as the old 0.002 minus 25% burned
 const DAY_LEN = 240;                  // blocks per in-game day
 const UNBOND_BLOCKS = 60;
-const SAVE_KEY = 'vtycoon_save_v1';
+const SAVE_KEY = 'vtycoon_save_v2';   // v2 = launch reset (Dec 2026): every company starts fresh
+try { localStorage.removeItem('vtycoon_save_v1'); } catch(e) {}
 
 const NODE_TYPES = [
   { name:'Refurb Desktop',   cost:400_000,    rel:0.9990,  heat:2, color:0x5b6178, h:1.1, desc:'Cheap. Fails often.', slots:1, pwr:1, minEra:0 },
