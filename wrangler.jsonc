@@ -1,11 +1,17 @@
 // Cloudflare Worker (static assets) for Validator Tycoon.
 // Build command: sh build.sh   ·   Deploy command: npx wrangler deploy
+// The name must match the Worker in the Cloudflare dashboard.
 {
-  "name": "validator-tycoon",
+  "name": "validatorgame",
   "compatibility_date": "2026-12-01",
   "assets": {
     "directory": "./dist",
     "html_handling": "drop-trailing-slash",
     "not_found_handling": "404-page"
-  }
+  },
+  // custom domains (the validatortycoon.xyz zone must be in this Cloudflare account)
+  "routes": [
+    { "pattern": "validatortycoon.xyz", "custom_domain": true },
+    { "pattern": "www.validatortycoon.xyz", "custom_domain": true }
+  ]
 }

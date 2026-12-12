@@ -129,7 +129,7 @@ The game contract doesn't burn GPLS. Liberty Launch already burns 1% of every bu
 ## Website layout
 
 - `/` is the landing page (`index.html`): trailer, features, CEOs, GPLS token info with calculators, live leaderboard and FAQ.
-- `/play` is the game (`play.html`). Hosted on Cloudflare: `/play`, `/terms` and `/privacy` work without `.html`. `build.sh` copies only the website into `dist/` (contracts, supabase and docs stay private); `_headers` sets caching; `wrangler.jsonc` is for a Cloudflare Worker (build `sh build.sh`, deploy `npx wrangler deploy`). For Cloudflare Pages use build `sh build.sh`, output `dist`.
+- `/play` is the game (`play.html`). Hosted on Cloudflare: `/play`, `/terms` and `/privacy` work without `.html`. `build.sh` copies only the website into `dist/` (contracts, supabase and docs stay private); `_headers` sets caching; `wrangler.jsonc` is the Cloudflare Worker `validatorgame` (custom domains validatortycoon.xyz + www) (build `sh build.sh`, deploy `npx wrangler deploy`). For Cloudflare Pages use build `sh build.sh`, output `dist`.
 - The landing page reads live data with the publishable key: `gpls_config` (token address, buy link, coin rate, staking boost), `gpls_shop` (prices), `world_companies` and `leaderboard`. Anything it can't read falls back to the built-in text.
 - When GPLS launches, set `gpls_config.token` (and `buy_url`) and the page switches from "Launching soon" to the contract address and a Buy button.
 - Images in `img/` and `trailer.mp4` (720p web cut) come from the trailer scripts.
