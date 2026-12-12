@@ -1,0 +1,11 @@
+// Cloudflare Worker (static assets) for Validator Tycoon.
+// Build command: sh build.sh   ·   Deploy command: npx wrangler deploy
+{
+  "name": "validator-tycoon",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    "html_handling": "drop-trailing-slash",
+    "not_found_handling": "404-page"
+  }
+}

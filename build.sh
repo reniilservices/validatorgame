@@ -2,6 +2,6 @@
 # Cloudflare Pages build: copy only the public website into dist/ (contracts, supabase and docs stay out)
 set -e
 rm -rf dist && mkdir dist
-cp index.html play.html terms.html privacy.html anims.js trailer.mp4 _headers dist/
+cp index.html play.html terms.html privacy.html 404.html anims.js trailer.mp4 _headers dist/
 cp -r img chars dist/
 echo "dist ready: $(du -sh dist | cut -f1)"
