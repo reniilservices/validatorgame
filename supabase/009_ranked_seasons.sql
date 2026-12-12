@@ -26,16 +26,7 @@ create table if not exists public.ranked_entries (
   primary key (season, player_id)
 );
 
-create table if not exists public.ranked_prizes (
-  season       int not null,
-  player_id    uuid not null references public.players(id) on delete cascade,
-  wallet       text not null,
-  rank         int not null,
-  amount_units text not null,                           -- exact, 18 decimals
-  amount_gpls  numeric not null,
-  proof        jsonb not null,
-  primary key (season, player_id)
-);
+-- prizes are paid through the weekly payouts table (011), which also holds the free rewards
 
 alter table public.seasons
   add column if not exists entrants     int not null default 0,
@@ -43,7 +34,6 @@ alter table public.seasons
   add column if not exists closed_at    timestamptz;
 
 alter table public.ranked_entries enable row level security;
-alter table public.ranked_prizes  enable row level security;
 -- no policies: only the `ranked` Edge Function (service role) reads and writes these; the public sees ranked_board below.
 
 -- public standings: company name and growth only (no wallets)

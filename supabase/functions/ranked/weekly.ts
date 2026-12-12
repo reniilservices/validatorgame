@@ -1,0 +1,77 @@
+// Works out one week's rewards. Pure: no database, no network, so it can be tested on its own.
+//
+// Ranked prizes come from that week's entry fees and are always paid in full.
+// Free rewards (achievements, real-validator rewards, the free weekly prize pot) come from the pool's free money,
+// capped at `budget` (a share of what's free). Achievements and validator rewards go first; achievements are paid in
+// full or wait for a later week; validator rewards shrink to fit; the free prize pot gets what's left.
+import { split } from './merkle.ts';
+
+export const E18 = 10n ** 18n;
+export const coinsToUnits = (coins: number, rate: number) => BigInt(Math.round(coins * 1e6)) * E18 / BigInt(Math.round(rate * 1e6));
+
+export type Row = { player_id: string; wallet: string; growth: number };
+export type Ach = { player_id: string; wallet: string; id: string; name: string; coins: number };
+export type Vals = { player_id: string; wallet: string; count: number };
+export type Part = { ranked?: { rank: number; units: bigint }; free?: { rank: number; units: bigint }; achievements?: { id: string; name: string; units: bigint }[]; validators?: { count: number; units: bigint } };
+
+export function computeWeek(o: {
+  rate: number; rankedPool: bigint; rankedShares: number[]; ranked: Row[];
+  freePrizeCoins: number; freeShares: number[]; free: Row[];
+  achievements: Ach[]; validators: Vals[]; validatorCoins: number; budget: bigint;
+}) {
+  const out = new Map<string, { player_id: string; wallet: string; amount: bigint; parts: Part }>();
+  const add = (w: string, pid: string, amt: bigint, fn: (p: Part) => void) => {
+    if (amt <= 0n) return;
+    const k = w.toLowerCase(), e = out.get(k) || { player_id: pid, wallet: k, amount: 0n, parts: {} };
+    e.amount += amt; fn(e.parts); out.set(k, e);
+  };
+  // 1) ranked: entry fees, top N by growth
+  const ranked = [...o.ranked].sort((a, b) => b.growth - a.growth);
+  split(o.rankedPool, o.rankedShares, ranked.length).forEach((u, i) => add(ranked[i].wallet, ranked[i].player_id, u, p => p.ranked = { rank: i + 1, units: u }));
+
+  // 2) free money, in priority order
+  const start = o.budget > 0n ? o.budget : 0n;
+  let left = start;
+  const achUnits = o.achievements.map(a => ({ ...a, units: coinsToUnits(a.coins, o.rate) }));
+  const achTotal = achUnits.reduce((s, a) => s + a.units, 0n);
+  const paidAch: Ach[] = [];
+  if (achTotal > 0n && achTotal <= left) {
+    left -= achTotal;
+    for (const a of achUnits) { add(a.wallet, a.player_id, a.units, p => (p.achievements ||= []).push({ id: a.id, name: a.name, units: a.units })); paidAch.push(a); }
+  }
+  const perVal = coinsToUnits(o.validatorCoins, o.rate);
+  const valWant = o.validators.reduce((s, v) => s + perVal * BigInt(v.count), 0n);
+  if (valWant > 0n && left > 0n) {
+    const pay = valWant <= left ? valWant : left;
+    for (const v of o.validators) { const u = perVal * BigInt(v.count) * pay / valWant; add(v.wallet, v.player_id, u, p => p.validators = { count: v.count, units: u }); }
+    left -= pay;
+  }
+  const potWant = coinsToUnits(o.freePrizeCoins, o.rate), pot = potWant <= left ? potWant : left;
+  const free = o.free.filter(r => r.growth > 0).sort((a, b) => b.growth - a.growth);
+  split(pot, o.freeShares, free.length).forEach((u, i) => add(free[i].wallet, free[i].player_id, u, p => p.free = { rank: i + 1, units: u }));
+  if (free.length) left -= pot;
+  const payouts = [...out.values()].filter(p => p.amount > 0n);
+  const total = payouts.reduce((s, p) => s + p.amount, 0n);
+  return { payouts, total, freeUsed: start - left, paidAch, achDeferred: paidAch.length ? 0 : o.achievements.length };
+}
+
+// achievements earned, judged from the server's copy of the save and its own records
+export function earnedAchievements(state: any, extra: { streak: number; realValidators: number }) {
+  const era = +(state?.era ?? 0), st = state?.stats || {};
+  const got: string[] = [];
+  if (era >= 1) got.push('rack_room');
+  if (era >= 2) got.push('data_hall');
+  if (era >= 3) got.push('campus');
+  if (+st.outagesSurvived >= 100) got.push('outages_100');
+  if (+st.proposed >= 500) got.push('blocks_500');
+  if (extra.streak >= 7) got.push('streak_7');
+  if (extra.realValidators >= 1) got.push('real_node');
+  return got;
+}
+// longest run of consecutive days ending today or yesterday
+export function streak(days: string[], today: string) {
+  const set = new Set(days); const d = new Date(today + 'T00:00:00Z');
+  if (!set.has(today)) d.setUTCDate(d.getUTCDate() - 1);
+  let n = 0; while (set.has(d.toISOString().slice(0, 10))) { n++; d.setUTCDate(d.getUTCDate() - 1); }
+  return n;
+}

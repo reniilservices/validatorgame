@@ -156,3 +156,27 @@ Legal: paid-entry prize contests are restricted in some US states and countries.
 ## Prices are set in coins, not from GPLS's market price
 
 Every GPLS price is set in in-game coins and converted at a fixed **1 GPLS = 1,000 coins** (migration `010_prices_in_coins.sql` locks `coins_per_gpls` at 1000). Edit `gpls_shop.price_coins` to change a price; `price_gpls` is worked out automatically. Nothing reads GPLS's market price, so prices don't move when GPLS goes up or down: a 1M-coin item is always 1,000 GPLS.
+
+## Free GPLS rewards and automatic weekly payouts
+
+**Money in:** `GplsGame.setPrizePool(pool, 2000)` sends 20% of every GPLS purchase straight to the rewards pool (SeasonPrizePool). Split per purchase: 10% stakers, 20% rewards pool, 70% treasury. Ranked entry fees also sit in the pool. The treasury can top it up by sending GPLS to the pool address.
+
+**Free ways to earn** (migration `011_free_rewards_auto_payouts.sql`, all amounts in coins at 1 GPLS = 1,000 coins, editable in `gpls_config`):
+- Free weekly prize: 10M coins (10,000 GPLS) for the 10 wallet players who grow most that week (`free_prize_coins`, `free_shares`). Growth counts from a Monday snapshot (or from when you join mid-week).
+- Achievements, once per player and once per wallet (`achievements`): Server Rack Room 50 · Data Hall 250 · Campus 1,000 · 100 outages 100 · 500 blocks proposed 100 · 7-day streak 100 · first real validator 250 GPLS. Judged from the server's copy of the save and the server's own play-day log.
+- Real validators: 100 GPLS per healthy linked validator per week, up to 10 (`validator_reward_coins`, `validator_reward_max`). The weekly job re-checks each one on the beacon chain (active, not slashed, full 32M PLS).
+- Anti-bot: wallet only, account ≥ 7 days old, ≥ 3 days played that week (`min_account_days`, `min_active_days`); each achievement once per wallet.
+- Budget: at most `free_spend_pct` (20%) of the pool's free money per week (free money = pool balance − promised payouts − ranked entry fees not yet paid). Priority: achievements (paid in full or wait), then validator rewards (shrink to fit), then the free prize (gets what's left).
+
+**Automatic payouts:** every Monday 00:10 UTC pg_cron calls the `ranked` function (`close_due`). It closes every finished week, combines ranked prizes and free rewards into one amount per wallet, builds the Merkle tree and publishes it to the pool with the **publisher key**. It also retries failed publishes and catches up missed weeks. Players claim in the game (Company tab → Earn GPLS free).
+
+Safety: the publisher key can only publish; it can't move GPLS. It can't publish more than a week's entry fees plus `publisherCap`. Its results only open for claims after `vetoDelay` (24 h), and in that window the owner (multisig) can `cancelSeason`. Unclaimed rewards return to the pool after 30 days (anyone can call `sweep`).
+
+Setup:
+1. Make a new wallet for the publisher, fund it with a little PLS for gas, and set it in Supabase secrets as `PUBLISHER_KEY`. Also set `RANKED_ADMIN_KEY` (any long random string).
+2. From the pool owner: `setPublisher(<publisher address>, <cap in wei, e.g. 50,000 GPLS>, 86400)`.
+3. From the GplsGame owner: `setPrizePool(<pool address>, 2000)`.
+4. Apply migration 011 and deploy the `ranked` function (`--no-verify-jwt`), then run the `cron.schedule` block at the end of migration 011 (needs the pg_cron and pg_net extensions).
+5. Watch each Monday's result in the `seasons` table (`publish_tx`, `publish_error`). To stop a wrong week, call `cancelSeason(week)` from the owner within 24 hours, fix, and run `close` for that week again after deleting its rows in `payouts` and `seasons`.
+
+Tests: `contracts/test/rewards-test.mjs` (purchase split, publisher cap, veto, claims, sweep on a local chain) and `supabase/functions/ranked/test-weekly.mjs` (eligibility, bots, achievements, validators, budget, Merkle tree, publish retry).

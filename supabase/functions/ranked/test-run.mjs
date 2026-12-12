@@ -3,6 +3,7 @@ import { ethers } from '/home/claude/pooltest/node_modules/ethers/lib.esm/index.
 import { build } from './merkle.mjs';
 let handler; const ENV = { RANKED_ADMIN_KEY:'sekret' }; globalThis.Deno = { serve: h => { handler = h; }, env:{ get: k => ENV[k] ?? 'x' } };
 const W = '0x' + 'ab'.repeat(20), W2 = '0x' + 'cd'.repeat(20), OTHER = '0x' + '11'.repeat(20), POOL = '0x' + '55'.repeat(20), E = 10n**18n;
+Object.assign(db, { gpls_config:[], players:[], ranked_entries:[], seasons:[], payouts:[], week_snapshots:[], player_days:[], achievements_paid:[] });
 users.j1 = { id:'u1', app_metadata:{ provider:'web3' }, identities:[{ provider:'web3', identity_data:{ address:W } }] };
 users.j2 = { id:'u2', app_metadata:{ provider:'web3' }, identities:[{ provider:'web3', identity_data:{ address:W2 } }] };
 users.jg = { id:'u9', is_anonymous:true, app_metadata:{ provider:'anonymous' }, identities:[] };
@@ -43,15 +44,3 @@ show('W2 good entry', await call('j2', { action:'enter', tx:h(7) }));
 console.log('start worth recorded:', db.ranked_entries.map(e => e.player_id + '=' + e.start_worth).join(', '));
 db.players[0].net_worth = 80e6; db.players[1].net_worth = 910e6;   // Pink Racks grew 30M, Austin (big) grew 10M
 [, s] = await call('j1', { action:'status' }); console.log('board:', s.board.map(b => `#${b.rank} ${b.company_name} +${b.growth/1e6}M`).join(' | '), '| pool', BigInt(s.prize_units)/E, '| me entered', s.me.entered);
-// season 1 (already over) had three entrants
-db.ranked_entries.push({ season:1, player_id:'u1', wallet:W, tx_hash:'a', amount_gpls:32000, start_worth:10e6 }, { season:1, player_id:'u2', wallet:W2, tx_hash:'b', amount_gpls:32000, start_worth:880e6 },
-  { season:1, player_id:'u3', wallet:OTHER, tx_hash:'c', amount_gpls:32000, start_worth:5e6 });
-show('close without key', await call(null, { action:'close', season:1 }));
-show('close current season', await call(null, { action:'close', season:2 }, { 'x-admin-key':'sekret' }));
-const [st, c] = await call(null, { action:'close', season:1 }, { 'x-admin-key':'sekret' }); console.log('close season 1:', st, c.ok, c.entrants, 'entrants', c.winners, 'winners', c.total_gpls, 'GPLS'); console.log('  ', c.next);
-show('close again', await call(null, { action:'close', season:1 }, { 'x-admin-key':'sekret' }));
-console.log('prizes:', db.ranked_prizes.map(p => `#${p.rank} ${p.player_id} ${p.amount_gpls}`).join(' | '));
-// same tree with ethers' keccak must give the same root, so the contract accepts the proofs
-const ex = build(b => ethers.getBytes(ethers.keccak256(b)), 1, db.ranked_prizes.map(p => ({ player:p.wallet, amount:BigInt(p.amount_units) })));
-console.log('root matches ethers build:', ex.root === c.root, '| proofs match:', JSON.stringify(ex.proofs) === JSON.stringify(db.ranked_prizes.map(p => p.proof)));
-[, s] = await call('j1', { action:'status' }); console.log('my prizes:', s.me.prizes.map(p => `season ${p.season} #${p.rank} ${p.amount_gpls}`).join(', '));

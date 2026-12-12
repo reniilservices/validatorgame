@@ -1,28 +1,33 @@
-// Validator Tycoon — `ranked` Edge Function: weekly ranked seasons with a GPLS entry fee.
+// Validator Tycoon — `ranked` Edge Function: ranked seasons, free GPLS rewards and automatic weekly payouts.
 // Actions (POST JSON):
-//   status            anyone: current season, entry fee, prize pool, standings; signed-in players also get their own entry and prizes
-//   enter {tx}        signed-in wallet: checks the SeasonPrizePool `Entered` event on PulseChain and records the entry
-//   close {season}    admin only (header x-admin-key = RANKED_ADMIN_KEY): ranks a finished season, splits its entry fees,
-//                     builds the Merkle tree and stores each winner's proof. Then publish the root on-chain from the owner wallet.
+//   status          anyone: this week's ranked and free standings; signed-in players also get their entry, eligibility,
+//                   achievements and payouts (with Merkle proofs for claiming)
+//   enter {tx}      signed-in wallet: checks the SeasonPrizePool `Entered` event on PulseChain and records the entry
+//   close_due       scheduler (header x-admin-key = RANKED_ADMIN_KEY): closes every finished week not yet closed, works out
+//                   all rewards, builds the Merkle tree, publishes it to the pool with PUBLISHER_KEY, and retries failed publishes
+//   close {season}  same, for one week (manual)
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { keccak_256 } from 'npm:@noble/hashes@1.4.0/sha3';
-import { build, split } from './merkle.ts';
+import { Wallet, JsonRpcProvider, Contract } from 'npm:ethers@6.13.4';
+import { build } from './merkle.ts';
+import { computeWeek, earnedAchievements, streak, E18 } from './weekly.ts';
 
 const RPCS = ['https://rpc.pulsechain.com', 'https://pulsechain-rpc.publicnode.com'];
+const BEACONS = ['https://pulsechain-beacon-api.publicnode.com', 'https://rpc-pulsechain.g4mm4.io/beacon-api'];
 const ENTERED = '0xd0dd2854ead3f00ed4d2a97d8efad0e6b6b93f2cdafa6da62bf260033728e8eb';   // Entered(uint256,address,uint256)
-const SEL_ENTRIES = '0xb30906d4';                                                         // entries(uint256)
+const SEL = { entries: '0xb30906d4', committed: '0x9b6b9664', balanceOf: '0x70a08231' };
 const VSTAKE = 32_000_000;
 const cors = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-admin-key',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
-const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
-const E18 = 10n ** 18n;
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body, (_k, v) => typeof v === 'bigint' ? v.toString() : v), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 const toUnits = (g: string | number) => { const [i, f = ''] = String(g).split('.'); return BigInt(i || '0') * E18 + BigInt((f + '0'.repeat(18)).slice(0, 18) || '0'); };
 const fromUnits = (u: bigint) => { const s = u.toString().padStart(19, '0'); const f = s.slice(-18).replace(/0+$/, ''); return s.slice(0, -18) + (f ? '.' + f : ''); };
-const pad = (n: bigint | number) => BigInt(n).toString(16).padStart(64, '0');
+const pad = (n: bigint | number | string) => BigInt(n).toString(16).padStart(64, '0');
 const topicAddr = (t: string) => '0x' + String(t || '').slice(-40).toLowerCase();
+const DAY = 86400e3;
 
 async function rpc(method: string, params: unknown[]) {
   let last: unknown;
@@ -37,78 +42,92 @@ async function rpc(method: string, params: unknown[]) {
   }
   throw last ?? new Error('PulseChain RPC unavailable');
 }
+const call = async (to: string, data: string) => BigInt(await rpc('eth_call', [{ to, data }, 'latest']) || '0x0');
+async function beaconStatus(ids: string[]) {
+  for (const base of BEACONS) {
+    try {
+      const out: any[] = [];
+      for (let i = 0; i < ids.length; i += 50) {
+        const r = await fetch(`${base}/eth/v1/beacon/states/head/validators?id=${ids.slice(i, i + 50).join(',')}`, { signal: AbortSignal.timeout(12000) });
+        out.push(...((await r.json()).data || []));
+      }
+      return out;
+    } catch { /* next */ }
+  }
+  return null;
+}
 function walletOf(user: any): string | null {
   const web3 = user?.app_metadata?.provider === 'web3' || (user?.identities || []).some((i: any) => i.provider === 'web3');
   if (!web3 || user?.is_anonymous) return null;
   const m = JSON.stringify([user.identities, user.user_metadata, user.app_metadata]).match(/0x[0-9a-fA-F]{40}/);
   return m ? m[0].toLowerCase() : null;
 }
-// season n runs from anchor + (n-1)*days to anchor + n*days
+const seasonLen = (cfg: any) => (cfg.ranked_days || 7) * DAY;
 function seasonAt(cfg: any, t = Date.now()) {
-  const a = new Date(cfg.ranked_anchor).getTime(), len = (cfg.ranked_days || 7) * 86400e3;
-  const n = Math.floor((t - a) / len) + 1;
-  return { n, starts: new Date(a + (n - 1) * len).toISOString(), ends: new Date(a + n * len).toISOString() };
+  const a = new Date(cfg.ranked_anchor).getTime(), n = Math.floor((t - a) / seasonLen(cfg)) + 1;
+  return { n, starts: new Date(a + (n - 1) * seasonLen(cfg)).toISOString(), ends: new Date(a + n * seasonLen(cfg)).toISOString() };
 }
-// fee is set in coins and converted at the fixed ratio (never from GPLS's market price)
+const seasonN = (cfg: any, n: number) => seasonAt(cfg, new Date(cfg.ranked_anchor).getTime() + (n - 0.5) * seasonLen(cfg));
 const feeGpls = (cfg: any) => String(Math.ceil((+cfg.ranked_fee_coins || VSTAKE) / (+cfg.coins_per_gpls || 1000)));
+const rateOf = (cfg: any) => +cfg.coins_per_gpls || 1000;
+// tests swap this out; in production it signs with the publisher key
+const publishFn = (globalThis as any).__publish ?? (async (pool: string, season: number, root: string, total: bigint, deadline: number) => {
+  const key = Deno.env.get('PUBLISHER_KEY'); if (!key) throw new Error('PUBLISHER_KEY is not set');
+  const w = new Wallet(key, new JsonRpcProvider(RPCS[0], 369, { staticNetwork: true }));
+  const c = new Contract(pool, ['function publishSeason(uint256,bytes32,uint256,uint64)'], w);
+  const tx = await c.publishSeason(season, root, total, deadline);
+  const r = await tx.wait(1, 120000); if (!r || r.status !== 1) throw new Error('publish transaction failed');
+  return tx.hash as string;
+});
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return json({ ok: false, reason: 'POST only' }, 405);
-  const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
+  const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
   let body: any = {};
   try { body = await req.json(); } catch { /* empty */ }
-  const { data: cfg } = await admin.from('gpls_config').select('token, coins_per_gpls, ranked_pool, ranked_open, ranked_fee_coins, ranked_days, ranked_anchor, ranked_shares, ranked_claim_days').eq('id', 1).maybeSingle();
+  const { data: cfg } = await db.from('gpls_config').select('*').eq('id', 1).maybeSingle();
   if (!cfg) return json({ ok: false, reason: 'Ranked seasons are not set up.' }, 409);
   const live = !!(cfg.token && cfg.ranked_pool && cfg.ranked_open);
-  const cur = seasonAt(cfg), fee = feeGpls(cfg);
-
-  // who is asking (optional for status)
+  const cur = seasonAt(cfg), fee = feeGpls(cfg), rate = rateOf(cfg);
   const jwt = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
   let user: any = null;
-  if (jwt) { const { data } = await admin.auth.getUser(jwt); user = data?.user || null; }
+  if (jwt) { const { data } = await db.auth.getUser(jwt); user = data?.user || null; }
   const addr = user ? walletOf(user) : null;
 
-  // ---------------------------------------------------------------- close (admin)
-  if (body.action === 'close') {
+  // ================================================================ weekly close + publish (scheduler / admin)
+  if (body.action === 'close_due' || body.action === 'close') {
     const key = Deno.env.get('RANKED_ADMIN_KEY');
     if (!key || req.headers.get('x-admin-key') !== key) return json({ ok: false, reason: 'Not allowed.' }, 403);
-    const season = Math.floor(+body.season);
-    if (!(season >= 1) || season >= cur.n) return json({ ok: false, reason: 'That season has not ended yet.' }, 409);
-    const { data: done } = await admin.from('ranked_prizes').select('season').eq('season', season).limit(1);
-    if (done?.length) return json({ ok: false, reason: 'Season already closed.' }, 409);
-    const { data: ents } = await admin.from('ranked_entries').select('player_id, wallet, start_worth, players(net_worth)').eq('season', season);
-    const rows = (ents || []).map((e: any) => ({ ...e, end: +(e.players?.net_worth ?? e.start_worth), growth: Math.max(0, +(e.players?.net_worth ?? 0) - +e.start_worth) }))
-      .sort((a: any, b: any) => b.growth - a.growth);
-    // prize money = entry fees paid into the contract for this season (read on-chain), plus any extra the admin adds from the pool
-    const onchain = BigInt(await rpc('eth_call', [{ to: cfg.ranked_pool, data: SEL_ENTRIES + pad(season) }, 'latest']));
-    const pool = onchain + (body.extra_gpls ? toUnits(body.extra_gpls) : 0n);
-    const shares: number[] = Array.isArray(cfg.ranked_shares) ? cfg.ranked_shares.map(Number) : [100];
-    const amounts = split(pool, shares, rows.length);
-    const winners = amounts.map((amount, i) => ({ ...rows[i], amount })).filter(w => w.amount > 0n);
-    const { root, proofs } = build(keccak_256, season, winners.map(w => ({ player: w.wallet, amount: w.amount })));
-    for (const r of rows) await admin.from('ranked_entries').update({ end_worth: r.end }).eq('season', season).eq('player_id', r.player_id);
-    if (winners.length) {
-      const { error } = await admin.from('ranked_prizes').insert(winners.map((w, i) => ({ season, player_id: w.player_id, wallet: w.wallet, rank: i + 1,
-        amount_units: w.amount.toString(), amount_gpls: fromUnits(w.amount), proof: proofs[i] })));
-      if (error) return json({ ok: false, reason: error.message }, 500);
+    if (!cfg.ranked_pool || !cfg.token) return json({ ok: false, reason: 'Set gpls_config.token and ranked_pool first.' }, 409);
+    const { data: closedRows } = await db.from('seasons').select('id, closed_at, publish_tx, merkle_root, total_units').order('id', { ascending: false }).limit(60);
+    const closed = new Map((closedRows || []).filter((r: any) => r.closed_at).map((r: any) => [r.id, r]));
+    const todo: number[] = [];
+    if (body.action === 'close') todo.push(Math.floor(+body.season));
+    else { const last = Math.max(0, ...[...closed.keys()]); for (let s = Math.max(last + 1, cur.n - 4, 1); s < cur.n; s++) todo.push(s); }
+    const results: any[] = [];
+    for (const season of todo) {
+      if (!(season >= 1) || season >= cur.n) { results.push({ season, ok: false, reason: 'not ended' }); continue; }
+      if (closed.has(season)) { results.push({ season, ok: false, reason: 'already closed' }); continue; }
+      try { results.push(await closeWeek(db, cfg, season, cur.n)); } catch (e) { results.push({ season, ok: false, reason: String((e as Error).message || e) }); }
     }
-    const s = seasonAt(cfg, new Date(cfg.ranked_anchor).getTime() + (season - 0.5) * (cfg.ranked_days || 7) * 86400e3);
-    const deadline = Math.floor(Date.now() / 1000) + (cfg.ranked_claim_days || 30) * 86400;
-    await admin.from('seasons').upsert({ id: season, starts_at: s.starts, ends_at: s.ends, prize_pool: fromUnits(pool), merkle_root: root,
-      entrants: rows.length, total_units: pool.toString(), closed_at: new Date().toISOString() });
-    return json({ ok: true, season, entrants: rows.length, winners: winners.length, total_gpls: fromUnits(pool), root, total_units: pool.toString(), claim_deadline: deadline,
-      next: `From the pool owner wallet call publishSeason(${season}, ${root}, ${pool.toString()}, ${deadline}) on ${cfg.ranked_pool}.` });
+    // retry publishes that failed earlier
+    for (const [season, r] of closed) {
+      if (!r.publish_tx && r.merkle_root && r.total_units && BigInt(r.total_units) > 0n && season >= cur.n - 4)
+        results.push({ season, retry: true, ...(await publishWeek(db, cfg, season, r.merkle_root, BigInt(r.total_units))) });
+    }
+    await snapshotWeek(db, cur.n);   // the free leaderboard counts growth from the start of this week
+    return json({ ok: true, current: cur.n, results });
   }
 
-  // ---------------------------------------------------------------- enter
+  // ================================================================ enter a ranked season
   if (body.action === 'enter') {
     if (!user) return json({ ok: false, reason: 'Sign in first.' }, 401);
     if (!addr) return json({ ok: false, reason: 'Sign in with a wallet to play ranked.' }, 403);
     if (!live) return json({ ok: false, reason: 'Ranked seasons open after GPLS launches.' }, 409);
     const tx = String(body.tx || '').toLowerCase();
     if (!/^0x[0-9a-f]{64}$/.test(tx)) return json({ ok: false, reason: 'Bad transaction hash.' }, 400);
-    const { data: used } = await admin.from('ranked_entries').select('player_id, season').eq('tx_hash', tx).maybeSingle();
+    const { data: used } = await db.from('ranked_entries').select('player_id, season').eq('tx_hash', tx).maybeSingle();
     if (used) return json({ ok: used.player_id === user.id, reason: used.player_id === user.id ? 'Already entered.' : 'That payment was already used.' }, used.player_id === user.id ? 200 : 409);
     let receipt: any;
     try { receipt = await rpc('eth_getTransactionReceipt', [tx]); } catch { return json({ ok: false, pending: true, reason: 'PulseChain is slow to answer. Retrying…' }, 202); }
@@ -118,32 +137,156 @@ Deno.serve(async (req) => {
     if (!log) return json({ ok: false, reason: 'No ranked entry found in that transaction.' }, 409);
     const season = Number(BigInt(log.topics[1])), payer = topicAddr(log.topics[2]), paid = BigInt(log.data);
     if (payer !== addr) return json({ ok: false, reason: 'That entry was paid from a different wallet.' }, 409);
-    // a payment for this season counts; one for a season that ended while it was confirming counts for the new season
-    if (season !== cur.n && season !== cur.n - 1) return json({ ok: false, reason: `That entry was for season ${season}; the current season is ${cur.n}.` }, 409);
+    if (season !== cur.n) return json({ ok: false, reason: `That entry was for season ${season}; the current season is ${cur.n}.` }, 409);
     if (paid < toUnits(fee)) return json({ ok: false, reason: `The entry fee is ${fee} GPLS.` }, 409);
-    const { data: mine } = await admin.from('ranked_entries').select('season').eq('season', cur.n).eq('player_id', user.id).maybeSingle();
+    const { data: mine } = await db.from('ranked_entries').select('season').eq('season', cur.n).eq('player_id', user.id).maybeSingle();
     if (mine) return json({ ok: false, reason: 'You are already in this season.' }, 409);
-    const { data: p } = await admin.from('players').select('net_worth').eq('id', user.id).maybeSingle();
-    const { error } = await admin.from('ranked_entries').insert({ season: cur.n, player_id: user.id, wallet: addr, tx_hash: tx, amount_gpls: fromUnits(paid), start_worth: +(p?.net_worth || 0) });
+    const { data: p } = await db.from('players').select('net_worth').eq('id', user.id).maybeSingle();
+    const { error } = await db.from('ranked_entries').insert({ season: cur.n, player_id: user.id, wallet: addr, tx_hash: tx, amount_gpls: fromUnits(paid), start_worth: +(p?.net_worth || 0) });
     if (error) return json({ ok: false, reason: error.message }, 500);
     return json({ ok: true, season: cur.n });
   }
 
-  // ---------------------------------------------------------------- status
-  const [{ data: board }, poolUnits] = await Promise.all([
-    admin.rpc('ranked_board', { p_season: cur.n, p_limit: 20 }),
-    cfg.ranked_pool ? rpc('eth_call', [{ to: cfg.ranked_pool, data: SEL_ENTRIES + pad(cur.n) }, 'latest']).then((x: string) => BigInt(x)).catch(() => null) : Promise.resolve(null),
+  // ================================================================ status
+  const [{ data: board }, { data: freeBoard }, poolUnits] = await Promise.all([
+    db.rpc('ranked_board', { p_season: cur.n, p_limit: 20 }),
+    db.rpc('free_board', { p_season: cur.n, p_limit: 10 }),
+    cfg.ranked_pool ? call(cfg.ranked_pool, SEL.entries + pad(cur.n)).catch(() => null) : Promise.resolve(null),
   ]);
   let me: any = null;
   if (user) {
-    const [{ data: ent }, { data: prizes }] = await Promise.all([
-      admin.from('ranked_entries').select('season, start_worth').eq('season', cur.n).eq('player_id', user.id).maybeSingle(),
-      admin.from('ranked_prizes').select('season, rank, amount_units, amount_gpls, proof, wallet').eq('player_id', user.id).order('season', { ascending: false }).limit(20),
+    const since = new Date(Date.now() - 40 * DAY).toISOString().slice(0, 10);
+    const [{ data: ent }, { data: pays }, { data: player }, { data: days }, { data: achPaid }, { data: snap }] = await Promise.all([
+      db.from('ranked_entries').select('season, start_worth').eq('season', cur.n).eq('player_id', user.id).maybeSingle(),
+      db.from('payouts').select('season, wallet, amount_units, amount_gpls, parts, proof').eq('player_id', user.id).order('season', { ascending: false }).limit(20),
+      db.from('players').select('created_at, net_worth').eq('id', user.id).maybeSingle(),
+      db.from('player_days').select('day').eq('player_id', user.id).gte('day', since),
+      db.from('achievements_paid').select('ach_id, season, amount_gpls').eq('player_id', user.id),
+      db.from('week_snapshots').select('net_worth').eq('season', cur.n).eq('player_id', user.id).maybeSingle(),
     ]);
-    const { data: seasons } = await admin.from('seasons').select('id, closed_at').in('id', (prizes || []).map((p: any) => p.season));
+    // a wallet player who joins mid-week starts the free leaderboard from now
+    if (addr && player && !snap) await db.from('week_snapshots').insert({ season: cur.n, player_id: user.id, net_worth: +player.net_worth || 0 });
+    const { data: closedS } = await db.from('seasons').select('id, claim_from, publish_tx').in('id', (pays || []).map((p: any) => p.season));
+    const dayList = (days || []).map((d: any) => String(d.day).slice(0, 10)), today = new Date().toISOString().slice(0, 10);
+    const weekDays = dayList.filter(d => d >= cur.starts.slice(0, 10)).length;
+    const ageDays = player ? Math.floor((Date.now() - new Date(player.created_at).getTime()) / DAY) : 0;
     me = { wallet: addr, entered: !!ent, start_worth: ent ? +ent.start_worth : null,
-      prizes: (prizes || []).map((p: any) => ({ ...p, closed: !!(seasons || []).find((s: any) => s.id === p.season)?.closed_at })) };
+      eligible: { account_days: ageDays, need_account_days: cfg.min_account_days, week_days: weekDays, need_week_days: cfg.min_active_days, streak: streak(dayList, today) },
+      achievements_paid: achPaid || [],
+      payouts: (pays || []).map((p: any) => { const s = (closedS || []).find((x: any) => x.id === p.season); return { ...p, claim_from: s?.claim_from || null, published: !!s?.publish_tx }; }) };
   }
+  const ach = Object.entries(cfg.achievements || {}).map(([id, a]: any) => ({ id, name: a.name, coins: +a.coins, gpls: +a.coins / rate }));
   return json({ ok: true, live, season: cur.n, starts_at: cur.starts, ends_at: cur.ends, fee_gpls: fee, pool: cfg.ranked_pool || null,
-    prize_units: poolUnits == null ? null : poolUnits.toString(), shares: cfg.ranked_shares, board: board || [], me });
+    prize_units: poolUnits == null ? null : poolUnits.toString(), shares: cfg.ranked_shares, board: board || [],
+    free: { board: freeBoard || [], prize_gpls: +cfg.free_prize_coins / rate, shares: cfg.free_shares, validator_gpls: +cfg.validator_reward_coins / rate,
+      validator_max: cfg.validator_reward_max, achievements: ach, min_account_days: cfg.min_account_days, min_active_days: cfg.min_active_days },
+    me });
 });
+
+// ---------------------------------------------------------------- weekly close
+async function snapshotWeek(db: any, season: number) {
+  const { data: ws } = await db.from('player_wallets').select('player_id');
+  const ids = (ws || []).map((w: any) => w.player_id); if (!ids.length) return;
+  const { data: have } = await db.from('week_snapshots').select('player_id').eq('season', season);
+  const got = new Set((have || []).map((h: any) => h.player_id));
+  const { data: ps } = await db.from('players').select('id, net_worth').in('id', ids.filter((i: string) => !got.has(i)));
+  if (ps?.length) await db.from('week_snapshots').insert(ps.map((p: any) => ({ season, player_id: p.id, net_worth: +p.net_worth || 0 })));
+}
+const streakUpTo = (days: string[], lastDay: string) => streak(days.filter(d => d <= lastDay), lastDay);
+
+async function closeWeek(db: any, cfg: any, season: number, current: number) {
+  const rate = rateOf(cfg), win = seasonN(cfg, season);
+  const { data: wallets } = await db.from('player_wallets').select('player_id, address');
+  const walletOfPlayer = new Map<string, string>((wallets || []).map((w: any) => [w.player_id, String(w.address).toLowerCase()]));
+  const ids = [...walletOfPlayer.keys()];
+  const [{ data: players }, { data: days }, { data: saves }, { data: paid }, { data: snaps }, { data: vals }, { data: ents }] = await Promise.all([
+    db.from('players').select('id, net_worth, created_at').in('id', ids),
+    db.from('player_days').select('player_id, day').in('player_id', ids).gte('day', new Date(new Date(win.starts).getTime() - 10 * DAY).toISOString().slice(0, 10)),
+    db.from('saves').select('player_id, state').in('player_id', ids),
+    db.from('achievements_paid').select('player_id, ach_id, wallet'),
+    db.from('week_snapshots').select('player_id, net_worth').eq('season', season),
+    db.from('real_validators').select('validator_index, player_id, status, slashed, healthy, effective_gwei').in('player_id', ids),
+    db.from('ranked_entries').select('player_id, wallet, start_worth').eq('season', season),
+  ]);
+  const P = new Map<string, any>((players || []).map((p: any) => [p.id, p]));
+  const dayMap = new Map<string, string[]>();
+  for (const d of days || []) { if (!dayMap.has(d.player_id)) dayMap.set(d.player_id, []); dayMap.get(d.player_id)!.push(String(d.day).slice(0, 10)); }
+  const startDay = win.starts.slice(0, 10), endDay = win.ends.slice(0, 10), lastDay = new Date(new Date(win.ends).getTime() - DAY).toISOString().slice(0, 10);
+  // free rewards need: a wallet, an account at least N days old, and play on at least M days that week
+  const eligible = (pid: string) => { const p = P.get(pid); if (!p || !walletOfPlayer.get(pid)) return false;
+    const age = (new Date(win.ends).getTime() - new Date(p.created_at).getTime()) / DAY;
+    const played = (dayMap.get(pid) || []).filter(d => d >= startDay && d < endDay).length;
+    return age >= (cfg.min_account_days ?? 7) && played >= (cfg.min_active_days ?? 3); };
+
+  // real validators: re-check on the beacon chain now (active, not slashed, full 32M PLS)
+  const valRows = (vals || []).filter((v: any) => eligible(v.player_id));
+  const fresh = valRows.length ? await beaconStatus(valRows.map((v: any) => String(v.validator_index))) : [];
+  const good = new Map<string, number>();
+  for (const v of valRows) {
+    const f = (fresh || []).find((x: any) => String(x.index) === String(v.validator_index));
+    const status = f ? String(f.status) : String(v.status), slashed = f ? !!f.validator?.slashed : !!v.slashed;
+    const eff = f ? BigInt(f.validator?.effective_balance || 0) : BigInt(v.effective_gwei || 0);
+    const ok = status.startsWith('active') && !slashed && eff >= 32_000_000n * 1_000_000_000n && (f ? true : !!v.healthy);
+    if (f) await db.from('real_validators').update({ status, slashed, effective_gwei: eff.toString(), checked_at: new Date().toISOString() }).eq('validator_index', v.validator_index);
+    if (ok) good.set(v.player_id, (good.get(v.player_id) || 0) + 1);
+  }
+  const validators = [...good].map(([pid, n]) => ({ player_id: pid, wallet: walletOfPlayer.get(pid)!, count: Math.min(n, cfg.validator_reward_max ?? 10) }));
+
+  // achievements not paid yet (once per player and once per wallet)
+  const paidKey = new Set((paid || []).flatMap((a: any) => [a.player_id + '|' + a.ach_id, String(a.wallet).toLowerCase() + '|' + a.ach_id]));
+  const achCfg = cfg.achievements || {}, achievements: any[] = [];
+  for (const s of saves || []) {
+    if (!eligible(s.player_id)) continue;
+    const w = walletOfPlayer.get(s.player_id)!;
+    const got = earnedAchievements(s.state, { streak: streakUpTo(dayMap.get(s.player_id) || [], lastDay), realValidators: good.get(s.player_id) || 0 });
+    for (const id of got) if (achCfg[id] && !paidKey.has(s.player_id + '|' + id) && !paidKey.has(w + '|' + id)) {
+      achievements.push({ player_id: s.player_id, wallet: w, id, name: achCfg[id].name, coins: +achCfg[id].coins });
+      paidKey.add(w + '|' + id);
+    }
+  }
+  // free weekly leaderboard: growth since the week's snapshot
+  const free = (snaps || []).filter((s: any) => eligible(s.player_id)).map((s: any) => ({ player_id: s.player_id, wallet: walletOfPlayer.get(s.player_id)!, growth: +P.get(s.player_id)?.net_worth - +s.net_worth }));
+  // ranked: entry fees for this week, by growth since entry
+  const ranked = (ents || []).map((e: any) => ({ player_id: e.player_id, wallet: String(e.wallet).toLowerCase(), growth: Math.max(0, +(P.get(e.player_id)?.net_worth ?? e.start_worth) - +e.start_worth) }));
+  const rankedPool = await call(cfg.ranked_pool, SEL.entries + pad(season));
+
+  // free money = pool balance − already promised − ranked entry fees not paid out yet (this week and later)
+  const bal = await call(cfg.token, SEL.balanceOf + pad(cfg.ranked_pool));
+  const committed = await call(cfg.ranked_pool, SEL.committed);
+  let held = 0n; for (let s = season; s <= current; s++) held += await call(cfg.ranked_pool, SEL.entries + pad(s));
+  const freeMoney = bal - committed - held > 0n ? bal - committed - held : 0n;
+  const budget = freeMoney * BigInt(cfg.free_spend_pct ?? 20) / 100n;
+
+  const r = computeWeek({ rate, rankedPool, rankedShares: (cfg.ranked_shares || [100]).map(Number), ranked, freePrizeCoins: +cfg.free_prize_coins,
+    freeShares: (cfg.free_shares || [100]).map(Number), free, achievements, validators, validatorCoins: +cfg.validator_reward_coins, budget });
+  const { root, proofs } = build(keccak_256, season, r.payouts.map(p => ({ player: p.wallet, amount: p.amount })));
+  const G = (u: bigint) => fromUnits(u);
+  if (r.payouts.length) {
+    const { error } = await db.from('payouts').insert(r.payouts.map((p, i) => ({ season, wallet: p.wallet, player_id: p.player_id, amount_units: p.amount.toString(), amount_gpls: G(p.amount),
+      parts: { ranked: p.parts.ranked && { rank: p.parts.ranked.rank, gpls: G(p.parts.ranked.units) }, free: p.parts.free && { rank: p.parts.free.rank, gpls: G(p.parts.free.units) },
+        achievements: (p.parts.achievements || []).map(a => ({ id: a.id, name: a.name, gpls: G(a.units) })), validators: p.parts.validators && { count: p.parts.validators.count, gpls: G(p.parts.validators.units) } },
+      proof: proofs[i] })));
+    if (error) throw new Error(error.message);
+  }
+  if (r.paidAch.length) await db.from('achievements_paid').insert(r.paidAch.map(a => ({ player_id: a.player_id, ach_id: a.id, wallet: a.wallet, season, amount_gpls: +a.coins / rate })));
+  for (const e of ents || []) await db.from('ranked_entries').update({ end_worth: +(P.get(e.player_id)?.net_worth ?? e.start_worth) }).eq('season', season).eq('player_id', e.player_id);
+  await db.from('seasons').upsert({ id: season, starts_at: win.starts, ends_at: win.ends, prize_pool: G(rankedPool), merkle_root: root, entrants: ranked.length,
+    total_units: r.total.toString(), free_gpls: G(r.freeUsed), closed_at: new Date().toISOString() });
+  const pub = r.total > 0n ? await publishWeek(db, cfg, season, root, r.total) : { published: false, reason: 'nothing to pay' };
+  return { season, ok: true, wallets: r.payouts.length, total_gpls: G(r.total), ranked_gpls: G(rankedPool), free_gpls: G(r.freeUsed),
+    achievements_paid: r.paidAch.length, achievements_waiting: r.achDeferred, root, ...pub };
+}
+
+async function publishWeek(db: any, cfg: any, season: number, root: string, total: bigint) {
+  const deadline = Math.floor(Date.now() / 1000) + (cfg.ranked_claim_days || 30) * 86400;
+  try {
+    const tx = await publishFn(cfg.ranked_pool, season, root, total, deadline);
+    const claimFrom = new Date(Date.now() + 86400e3).toISOString();   // the pool's veto window (24 h by default)
+    await db.from('seasons').update({ publish_tx: tx, claim_from: claimFrom, publish_error: null }).eq('id', season);
+    return { published: true, tx, claim_from: claimFrom };
+  } catch (e) {
+    const msg = String((e as Error).message || e).slice(0, 300);
+    await db.from('seasons').update({ publish_error: msg }).eq('id', season);
+    return { published: false, reason: msg };
+  }
+}

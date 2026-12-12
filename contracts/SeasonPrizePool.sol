@@ -7,13 +7,16 @@ import {MerkleProof} from "@openzeppelin/contracts/utils/cryptography/MerkleProo
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 
-/// @title Validator Tycoon — Season Prize Pool (GPLS)
+/// @title Validator Tycoon — Season Prize Pool / player rewards pool (GPLS)
 /// @notice Holds the prize money for ranked seasons, in GPLS. The game itself is free; ranked seasons are optional.
-///         Players enter a ranked season with `enter(season, amount)`: the whole entry fee stays in this contract as
-///         prize money (no cut). Anyone can also add prize money with `fund`.
-///         After a season ends, the owner publishes a Merkle root of (season, player, amount) and winners claim
-///         their own prize. Unclaimed prizes return to the pool after the claim window and roll into later seasons.
-///         The owner can't take money out: GPLS only leaves through `claim`.
+///         Money in: ranked entry fees (`enter`, 100% stays here as that season's prize), a share of every GPLS purchase
+///         (sent here by GplsGame), and anyone's `fund` or plain transfer.
+///         Money out: once a week the game server's publisher key posts a Merkle root of (season, wallet, amount) that
+///         combines ranked prizes, free weekly prizes, achievements and real-validator rewards. Claims open after a veto
+///         window, during which the owner can cancel a wrong result. The publisher can't publish more than that season's
+///         entry fees plus `publisherCap`, so a leaked server key can't drain the pool.
+///         Nobody can take money out except winners through `claim`. Unclaimed rewards return to the pool after the claim
+///         window (anyone can call `sweep`) and roll into later weeks.
 contract SeasonPrizePool is Ownable, ReentrancyGuard {
     using SafeERC20 for IERC20;
 
@@ -21,6 +24,7 @@ contract SeasonPrizePool is Ownable, ReentrancyGuard {
 
     struct Season {
         bytes32 root;
+        uint64 claimFrom;        // claims open here (after the veto window)
         uint64 claimDeadline;
         uint256 total;     // total allocated in the Merkle tree
         uint256 claimed;
@@ -30,12 +34,18 @@ contract SeasonPrizePool is Ownable, ReentrancyGuard {
     mapping(uint256 => mapping(address => bool)) public hasClaimed;
     uint256 public committed; // allocated but not yet claimed or swept
     mapping(uint256 => uint256) public entries; // entry fees paid into each season
+    address public publisher;                   // game server key: may publish weekly results, nothing else
+    uint256 public publisherCap;                // most the publisher may pay out per season on top of its entry fees
+    uint64 public vetoDelay = 1 days;           // owner's window to cancel a published result before claims open
+    uint64 public constant MAX_VETO_DELAY = 7 days;
 
     event Funded(address indexed from, uint256 amount);
     event Entered(uint256 indexed season, address indexed player, uint256 amount);
     event SeasonPublished(uint256 indexed season, bytes32 root, uint256 total, uint64 deadline);
     event PrizeClaimed(uint256 indexed season, address indexed player, uint256 amount);
     event Swept(uint256 indexed season, uint256 amount);
+    event SeasonCancelled(uint256 indexed season);
+    event PublisherChanged(address publisher, uint256 cap, uint64 vetoDelay);
 
     error SeasonExists();
     error InsufficientFunds();
@@ -44,6 +54,9 @@ contract SeasonPrizePool is Ownable, ReentrancyGuard {
     error ClaimStillOpen();
     error AlreadyClaimed();
     error InvalidProof();
+    error NotAllowed();
+    error OverCap();
+    error NotOpenYet();
 
     constructor(IERC20 token_) Ownable(msg.sender) {
         token = token_;
@@ -66,10 +79,22 @@ contract SeasonPrizePool is Ownable, ReentrancyGuard {
         return token.balanceOf(address(this)) - committed;
     }
 
-    function publishSeason(uint256 season, bytes32 root, uint256 total, uint64 claimDeadline) external onlyOwner {
+    function setPublisher(address p, uint256 cap, uint64 delay) external onlyOwner {
+        require(delay <= MAX_VETO_DELAY, "delay");
+        publisher = p; publisherCap = cap; vetoDelay = delay;
+        emit PublisherChanged(p, cap, delay);
+    }
+
+    /// @notice Post a week's results. The owner's results open for claims at once; the publisher's after `vetoDelay`.
+    function publishSeason(uint256 season, bytes32 root, uint256 total, uint64 claimDeadline) external {
+        bool isOwner = msg.sender == owner();
+        if (!isOwner && msg.sender != publisher) revert NotAllowed();
         if (seasons[season].root != bytes32(0)) revert SeasonExists();
         if (total > available()) revert InsufficientFunds();
-        seasons[season] = Season(root, claimDeadline, total, 0);
+        if (!isOwner && total > entries[season] + publisherCap) revert OverCap();
+        uint64 from = uint64(block.timestamp) + (isOwner ? 0 : vetoDelay);
+        require(claimDeadline > from, "deadline");
+        seasons[season] = Season(root, from, claimDeadline, total, 0);
         committed += total;
         emit SeasonPublished(season, root, total, claimDeadline);
     }
@@ -77,6 +102,7 @@ contract SeasonPrizePool is Ownable, ReentrancyGuard {
     function claim(uint256 season, uint256 amount, bytes32[] calldata proof) external nonReentrant {
         Season storage s = seasons[season];
         if (s.root == bytes32(0)) revert NotPublished();
+        if (block.timestamp < s.claimFrom) revert NotOpenYet();
         if (block.timestamp > s.claimDeadline) revert ClaimClosed();
         if (hasClaimed[season][msg.sender]) revert AlreadyClaimed();
         bytes32 leaf = keccak256(bytes.concat(keccak256(abi.encode(season, msg.sender, amount))));
@@ -88,8 +114,18 @@ contract SeasonPrizePool is Ownable, ReentrancyGuard {
         emit PrizeClaimed(season, msg.sender, amount);
     }
 
-    /// @notice Return a season's unclaimed prizes to the general pool after its deadline.
-    function sweep(uint256 season) external onlyOwner {
+    /// @notice Owner veto: cancel a published result before its claims open (it can then be published again).
+    function cancelSeason(uint256 season) external onlyOwner {
+        Season storage s = seasons[season];
+        if (s.root == bytes32(0)) revert NotPublished();
+        if (block.timestamp >= s.claimFrom || s.claimed > 0) revert ClaimStillOpen();
+        committed -= s.total;
+        delete seasons[season];
+        emit SeasonCancelled(season);
+    }
+
+    /// @notice Return a season's unclaimed prizes to the pool after its deadline. Anyone can call it.
+    function sweep(uint256 season) external {
         Season storage s = seasons[season];
         if (s.root == bytes32(0)) revert NotPublished();
         if (block.timestamp <= s.claimDeadline) revert ClaimStillOpen();
