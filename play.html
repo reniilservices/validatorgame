@@ -466,9 +466,18 @@ function tick(){
 
   S.nodes.forEach((n,i) => {
     if (n.status === 'ok' && Math.random() < (1 - NODE_TYPES[n.type].rel) * failMult){
-      n.status = 'broken'; log(`🔧 Node ${i+1} (${NODE_TYPES[n.type].name}) failed${rt.heatRatio>1?' — overheating':''}.`, 'bad'); fx.spark(i);
+      n.status = 'broken'; n.brokenAt = S.block; log(`🔧 Node ${i+1} (${NODE_TYPES[n.type].name}) failed${rt.heatRatio>1?' — overheating':''}.${S.techs ? '' : ' Hire a technician (Build tab) to fix breakdowns automatically.'}`, 'bad'); fx.spark(i);
     }
-    if (n.status === 'repairing'){ n.repairT--; if (n.repairT <= 0){ n.status = 'ok'; log(`✅ Node ${i+1} repaired.`, 'good'); } }
+    if (n.status === 'repairing'){ n.repairT--; if (n.repairT <= 0){ n.status = 'ok'; n.brokenAt = null; log(`✅ Node ${i+1} repaired.`, 'good'); } }
+    // safety net: a node nobody fixes gets an emergency contractor after 60 blocks, at 1.5× the repair price
+    if (n.status === 'broken'){
+      if (n.brokenAt == null) n.brokenAt = S.block;
+      const callout = Math.round(NODE_TYPES[n.type].cost * 0.15);
+      if (S.block - n.brokenAt >= 60 && S.coins >= callout){
+        S.coins -= callout; n.status = 'ok'; n.brokenAt = null; n.assigned = false; scene3.releaseTech(i);
+        log(`📞 An emergency contractor fixed node ${i+1} for ${fmt(callout)}. Technicians do it faster and for free.`, 'warn');
+      }
+    }
   });
 
   // validators
@@ -509,7 +518,8 @@ function tick(){
   income += networkIncome();
   income *= mult;
   const penalty = offline*800;
-  S.rep = clamp(S.rep + online*0.004*(S.fac.noc ? 1.25 : 1) - offline*0.08, 0, 100);
+  const repCatchUp = S.rep < 50 ? 1 + (50 - S.rep) / 25 : 1;   // low reputation recovers faster while validators run (up to 3x)
+  S.rep = clamp(S.rep + online*0.006*repCatchUp*(S.fac.noc ? 1.25 : 1) - offline*0.03, 0, 100);   // 5:1 offline:online, so downtime hurts but upgrades decide how high you climb
 
   const netIncome = income - cost - penalty;
   S.coins = Math.max(0, S.coins + netIncome);
@@ -518,11 +528,13 @@ function tick(){
   S.incomeEMA = S.incomeEMA*0.97 + netIncome*0.03;
 
   // stakers
-  const free = Math.max(0, capacity() - totalStake());
-  const attract = (0.3 + S.rep/100) * (1 + S.marketing*0.35) * clamp(1.6 - S.commission*6, 0.1, 1.6) * (ceoSkill('louise') ? 1.15 : 1);
-  S.deleg += Math.min(free, 150_000 * attract * (1 + totalSlots()*0.15));
+  // stakers who leave go first, then newcomers fill the free room, so stake can always reach a full validator
   let out = 0; if (S.commission > 0.12) out += (S.commission - 0.12)*0.02; if (S.rep < 30) out += 0.002;
   S.deleg -= S.deleg*out;
+  const free = Math.max(0, capacity() - totalStake());
+  const starter = k === 0 && S.lifetime < 5_000_000 ? 4 : 1;   // a brand-new company fills its first validator quickly
+  const attract = (0.3 + S.rep/100) * (1 + S.marketing*0.35) * clamp(1.6 - S.commission*6, 0.1, 1.6) * (ceoSkill('louise') ? 1.15 : 1) * starter;
+  S.deleg += Math.min(free, 150_000 * attract * (1 + totalSlots()*0.15));
 
   // unbonding
   S.unbonding = S.unbonding.filter(u => { if (S.block >= u.at){ S.coins += u.amount; log(`🔓 ${fmt(u.amount)} finished unbonding.`); return false; } return true; });
@@ -580,7 +592,7 @@ const actions = {
   infra(a){ if (S[a] || !spend(INFRA[a].cost)) return; S[a] = true; log(`✔️ Installed ${INFRA[a].name}.`); scene3.syncProps(); },
   stake(a){ const x = Math.floor(S.coins*(+a)); if (x <= 0) return; S.coins -= x; S.ownStake += x; const over = totalStake() - capacity(); if (over > 0) S.deleg = Math.max(0, S.deleg - over); log(`🔒 Staked ${fmt(x)}.${over>0?' Some stakers were bumped to make room.':''}`); },
   unstake(a){ const x = Math.floor(S.ownStake*(+a)); if (x <= 0) return; S.ownStake -= x; S.unbonding.push({amount:x, at:S.block+UNBOND_BLOCKS}); log(`⏳ Unstaking ${fmt(x)} (takes ${UNBOND_BLOCKS} blocks).`); },
-  repair(a){ const i=+a, n=S.nodes[i]; if (!n || n.status==='ok') return; const c = Math.round(NODE_TYPES[n.type].cost*0.1); if (!spend(c)) return; n.status='ok'; n.assigned=false; scene3.releaseTech(i); log(`🔧 Paid for an emergency repair on node ${i+1}.`); },
+  repair(a){ const i=+a, n=S.nodes[i]; if (!n || n.status==='ok') return; const c = Math.round(NODE_TYPES[n.type].cost*0.1); if (!spend(c)) return; n.status='ok'; n.brokenAt=null; n.assigned=false; scene3.releaseTech(i); log(`🔧 Paid for an emergency repair on node ${i+1}.`); },
   hot(a){ const n=S.nodes[+a]; if (!n) return; n.hot = !n.hot; log(n.hot ? `⚠️ Hot backup ON for node ${+a+1}. More uptime, but risk of slashing.` : `Hot backup off for node ${+a+1}.`, n.hot?'warn':''); },
   upgradeNode(a){ const i=+a, n=S.nodes[i]; if (!n || n.type>=2) return; const c = nodePrice(n.type+1) - Math.round(NODE_TYPES[n.type].cost*0.5); if (!spend(c)) return; n.type++; n.status='ok'; log(`⬆️ Node ${i+1} upgraded to ${NODE_TYPES[n.type].name}.`); scene3.syncRacks(); },
   sell(a){ const i=+a; if (S.nodes.length<=1) return; const n=S.nodes[i]; S.coins += Math.round(NODE_TYPES[n.type].cost*0.5); scene3.releaseTech(i); S.nodes.splice(i,1); scene3.removeRack(i); selected=-1; const over = totalStake()-capacity(); if (over>0){ const fromD=Math.min(S.deleg,over); S.deleg-=fromD; } log(`Sold node ${i+1}.`); scene3.syncRacks(); },
@@ -689,6 +701,19 @@ const actions = {
   rival(){ scene3.rivalVisits(); },
   lowgfx(){ S.lowGfx = !S.lowGfx; scene3.applyGfx(); render(true); },
   help(){ showHelp(); },
+  saveName(id){
+    const el = document.getElementById(typeof id === 'string' && id ? id : 'coname');
+    const v = ((el ? el.value : ui.nameDraft) || '').replace(/\s+/g, ' ').trim().slice(0, 28);
+    const msg = document.getElementById(el && el.id === 'firstname' ? 'first_msg' : 'name_msg');
+    if (!v){ ui.nameMsg = { t:'Type a name first.', ok:false, until:Date.now() + 4000 }; if (msg){ msg.textContent = ui.nameMsg.t; msg.style.color = 'var(--bad)'; } render(true); return; }
+    const changed = v !== S.company; S.company = v; ui.nameDraft = null;
+    scene3.syncProps(true); save(); if (online.user) cloudSync(true);
+    if (changed) log(`🏷️ Your company is now called ${v}.`, 'good');
+    ui.nameMsg = { t: online.user ? '✓ Saved to your account' : '✓ Saved', ok:true, until:Date.now() + 4000 };
+    if (el && el.id === 'firstname'){ closeModal(); }
+    render(true);
+  },
+  startNamed(){ const el = document.getElementById('firstname'); if (el && el.value.trim()) actions.saveName('firstname'); else closeModal(); },
   closeModal(){ closeModal(); },
   deselect(){ selected = -1; render(true); },
 };
@@ -702,6 +727,7 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('input', e => {
   if (e.target.dataset.input === 'gname') ui.gname = e.target.value;
+  if (e.target.dataset.input === 'name') ui.nameDraft = e.target.value;
   if (e.target.dataset.input === 'gc'){ const v = parseFloat(e.target.value) || 0, el = $('#gc_prev'); if (el) el.textContent = v > 0 ? `= ${fmt(Math.floor(v * coinRate()))} coins` : ''; }
   if (e.target.dataset.input === 'search'){ ui.search = e.target.value; const q = e.target.value.toLowerCase(); document.querySelectorAll('#codir [data-name]').forEach(r => r.style.display = r.dataset.name.includes(q) ? '' : 'none'); }
   if (e.target.dataset.input === 'commission'){ S.commission = +e.target.value/100; const l = $('#comm-l'); if (l) l.textContent = (S.commission*100).toFixed(0)+'%'; }
@@ -709,8 +735,8 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   if (e.target.dataset.input === 'farmcity'){ ui.farmCity = e.target.value; render(true); }
   if (e.target.dataset.input === 'city'){ S.city = e.target.value || null; if (S.city) log(`📍 Your company is now on the world map in ${S.city}.`, 'good'); globe.refresh(); render(true); }
-  if (e.target.dataset.input === 'name'){ S.company = e.target.value.trim().slice(0,28) || 'My Staking Co.'; scene3.syncProps(true); render(true); }
 });
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset && (e.target.dataset.input === 'name' || e.target.dataset.input === 'firstname')){ e.preventDefault(); actions.saveName(e.target.id); } });
 const pbody = $('#pbody');
 pbody.addEventListener('pointerdown', () => uiHold = true);
 window.addEventListener('pointerup', () => { if (uiHold){ uiHold = false; } });
@@ -723,8 +749,11 @@ function closeModal(){ $('#modal').classList.remove('on'); ui.authOpen = false; 
 function showWhale(){
   showModal(`<h2>🐋 A whale appears</h2><p><b>Maximus Vane</b>, a big crypto holder, wants to stake <b>64M</b> with you, filling two validators. Their share pays you your ${(S.commission*100).toFixed(0)}% commission.</p><p>The catch: for the next 150 blocks, your downtime must stay under 2%. If it doesn't, they leave and tell everyone (−15 reputation). Get slashed and they leave at once.</p><div class="btns"><button class="btn" data-act="whaleYes">Accept the whale</button><button class="btn ghost" data-act="whaleNo">No thanks</button></div>`);
 }
-function showHelp(){
-  showModal(`<h2>How to play</h2>
+function showHelp(first = false){
+  const nameBox = first ? `<label for="firstname" style="display:block;font-weight:700;margin:4px 0 6px">Name your company</label>
+    <input type="text" id="firstname" data-input="firstname" maxlength="28" placeholder="e.g. Lagos Node Works" value="" style="width:100%" autocomplete="off">
+    <div class="desc" id="first_msg" style="margin:4px 0 12px">You can change it later in the Company tab.</div>` : '';
+  showModal(`<h2>${first ? 'Welcome to Validator Tycoon' : 'How to play'}</h2>${nameBox}
   <p>You run a staking company. A validator switches on for every <b>32M coins</b> of stake you have, and each one needs a node (a computer) to run on.</p>
   <p><b>1.</b> Stake your own coins in the Staking tab. <b>2.</b> Stakers lend you more stake, depending on your reputation, marketing and commission. <b>3.</b> Online validators earn every block, and occasionally propose one for bonus fees. <b>4.</b> Reinvest: nodes, cooling, backup power and internet, technicians.</p>
   <p>Watch out for outages, fiber cuts, overheating and network upgrades. "Hot backup" keeps a node validating while broken, but it can double-sign and get you <b>slashed</b>.</p>
@@ -732,7 +761,7 @@ function showHelp(){
   <p>In the <b>Network</b> tab, put your company on the world map, stake spare coins with other companies, or join a <b>guild</b>: members pool stake, and every 32M pooled runs a shared validator.</p>
   <p>Earn 1B lifetime to <b>Hard Fork</b>: restart with permanent bonuses. Drag to pan, scroll or pinch to zoom, click a rack to manage it.</p>
   <p>⛓️ <b>Run a real PulseChain validator?</b> Connect your wallet and link it in the Company tab: its real status shows on your company and keeps paying in-game bonuses while it stays healthy.</p>
-  <div class="btns"><button class="btn" data-act="closeModal">Start validating</button></div>
+  <div class="btns"><button class="btn" data-act="${first ? 'startNamed' : 'closeModal'}">Start validating</button></div>
   <p class="note" style="margin-top:12px">In-game coins and items are fictional and have no real-world value. GPLS is a separate PulseChain token with no promised value. <a href="terms.html" target="_blank" rel="noopener">Terms of Service</a> · <a href="privacy.html" target="_blank" rel="noopener">Privacy Policy</a></p>`);
 }
 
@@ -1896,7 +1925,7 @@ function tabCompany(){
   const lb = full.map((r,i) => ({...r, i})).filter(r => r.i < 10 || r.me).map(r => `<div class="lb ${r.me?'me':''}"><span>#${r.i+1} ${r.cc?FLAGS(r.cc)+' ':''}${esc(r.name)}</span><span class="mono">${fmt(r.nw)}</span></div>`).join('');
   const gl = NET.guilds().slice().sort((a,b)=>guildTotal(b)-guildTotal(a)).slice(0,8).map((g,i)=>`<div class="lb ${S.guildId===g.id?'me':''}"><span>#${i+1} <span style="color:#${g.color.toString(16).padStart(6,'0')}">●</span> ${esc(g.name)}</span><span class="mono">${guildVals(g)} val · ${fmt(guildTotal(g))}</span></div>`).join('');
   const g = forkGain();
-  return `${accountSection()}${gplsSection()}${mainnetSection()}<div class="sec"><h3>Company name</h3><input type="text" maxlength="28" value="${esc(S.company)}" data-input="name"></div>
+  return `${accountSection()}${gplsSection()}${mainnetSection()}<div class="sec"><h3>Company name</h3><div style="display:flex;gap:8px;align-items:center"><input type="text" maxlength="28" id="coname" value="${esc(ui.nameDraft ?? S.company)}" data-input="name" style="flex:1;min-width:0" aria-label="Company name"><button class="btn sm" data-act="saveName">Save</button></div><div class="desc" id="name_msg" style="margin-top:6px;color:${ui.nameMsg && ui.nameMsg.ok ? 'var(--good)' : 'var(--bad)'}">${ui.nameMsg && Date.now() < ui.nameMsg.until ? esc(ui.nameMsg.t) : ''}</div></div>
   ${rankedSection()}${earnSection()}${ceoSection()}
   <div class="sec"><h3>Practice season ${S.season} leaderboard · ends in ${S.seasonEnd - S.block} blocks</h3><div class="card">${lb}</div><div class="note">You're #${myRank+1} of ${full.length}. Ranked by net worth. ${online.user ? 'Everyone here is a real player.' : 'Other companies are computer-run. Sign in to compete with real players.'}</div></div>
   <div class="sec"><h3>Guild leaderboard</h3><div class="card">${gl}</div></div>
@@ -3161,7 +3190,7 @@ function boot(){
   scene3.init();
   render(true);
   setSpeed(1);
-  if (!S.seenHelp){ S.seenHelp = true; showHelp(); log('Welcome! Start by staking your coins in the Staking tab.', 'good'); }
+  if (!S.seenHelp){ S.seenHelp = true; showHelp(true); log('Welcome! Start by staking your coins in the Staking tab.', 'good'); }
   pollChain();
   cloudStart();
   addEventListener('visibilitychange', () => { if (document.hidden){ save(); cloudSync(); } });
