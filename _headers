@@ -18,3 +18,6 @@
   Cache-Control: public, max-age=604800
 /site.webmanifest
   Content-Type: application/manifest+json
+/sw.js
+  Cache-Control: no-cache
+  Service-Worker-Allowed: /

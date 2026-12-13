@@ -1,16 +1,79 @@
 {
   "name": "Validator Tycoon",
   "short_name": "Validator Tycoon",
-  "description": "Build a PulseChain validator empire.",
+  "description": "Run a PulseChain validator company: build racks, survive outages, climb weekly leagues. Free to play.",
   "start_url": "/play",
   "scope": "/",
   "display": "standalone",
   "background_color": "#07081a",
   "theme_color": "#07081a",
   "icons": [
-    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
-    { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
-    { "src": "/icons/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ],
+  "id": "/play",
+  "display_override": [
+    "standalone",
+    "minimal-ui"
+  ],
+  "orientation": "any",
+  "categories": [
+    "games",
+    "entertainment"
+  ],
+  "lang": "en",
+  "screenshots": [
+    {
+      "src": "/img/hero.webp",
+      "sizes": "1600x900",
+      "type": "image/webp",
+      "form_factor": "wide",
+      "label": "Your validator compound"
+    },
+    {
+      "src": "/img/room.webp",
+      "sizes": "1600x900",
+      "type": "image/webp",
+      "form_factor": "wide",
+      "label": "Inside the server room"
+    },
+    {
+      "src": "/img/app-phone.webp",
+      "sizes": "780x1688",
+      "type": "image/webp",
+      "form_factor": "narrow",
+      "label": "Validator Tycoon on a phone"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Play",
+      "url": "/play",
+      "icons": [
+        {
+          "src": "/icons/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    }
   ]
 }

@@ -6,6 +6,10 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="manifest" href="/site.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Validator Tycoon">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="theme-color" content="#07081a">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Validator Tycoon</title>
@@ -3162,6 +3166,59 @@ function boot(){
   addEventListener('beforeunload', save);
 }
 boot();
+</script>
+<script>
+(() => {
+  if ('serviceWorker' in navigator && location.protocol === 'https:') addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+  let deferred = null;
+  const VTI = window.VTInstall = {
+    standalone, ios,
+    can: () => !standalone && (!!deferred || ios),
+    async run(){
+      if (deferred){ deferred.prompt(); const r = await deferred.userChoice.catch(() => null); deferred = null; VTI.changed(); return r && r.outcome; }
+      if (ios) VTI.iosHelp();
+    },
+    iosHelp(){
+      if (document.getElementById('vt-ios')) return;
+      const d = document.createElement('div'); d.id = 'vt-ios'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'Install on iPhone');
+      d.innerHTML = '<div class="vt-ios-card"><b>Install Validator Tycoon</b><ol><li>Tap the <b>Share</b> button <span aria-hidden="true">⬆︎</span> in Safari’s toolbar.</li><li>Choose <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>. The game opens full screen from its icon.</li></ol><button type="button">Got it</button></div>';
+      d.querySelector('button').onclick = () => d.remove(); d.onclick = e => { if (e.target === d) d.remove(); };
+      document.body.appendChild(d);
+    },
+    changed(){ document.dispatchEvent(new Event('vt-install-change')); }
+  };
+  addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e; VTI.changed(); });
+  addEventListener('appinstalled', () => { deferred = null; VTI.changed(); });
+  const css = document.createElement('style');
+  css.textContent = '#vt-ios{position:fixed;inset:0;z-index:99999;background:rgba(4,5,15,.72);display:flex;align-items:flex-end;justify-content:center;padding:16px}'
+    + '.vt-ios-card{background:#11132e;color:#eef0ff;border:1px solid rgba(255,255,255,.14);border-radius:16px;padding:18px 20px;max-width:380px;width:100%;font:15px/1.45 Inter,system-ui,sans-serif}'
+    + '.vt-ios-card ol{margin:10px 0 14px;padding-left:20px}.vt-ios-card button{width:100%;min-height:44px;border:0;border-radius:11px;background:linear-gradient(90deg,#ff3cac,#a45bff,#2b86c5);color:#fff;font-weight:700;font-size:15px}';
+  document.head.appendChild(css);
+})();
+</script>
+<script>
+// Phone install banner: shown after a few minutes of play, at most once a week, never inside the installed app.
+(() => { const V = window.VTInstall; if (!V || V.standalone) return;
+  const phone = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || navigator.maxTouchPoints > 1;
+  if (!phone) return;
+  let last = 0; try { last = +localStorage.getItem('vt_install_ask') || 0; } catch(e){}
+  if (Date.now() - last < 7 * 864e5) return;
+  const show = () => { if (!V.can() || document.getElementById('vt-inst')) return;
+    const bar = document.createElement('div'); bar.id = 'vt-inst';
+    bar.innerHTML = '<img src="/icons/icon-192.png" alt=""><span><b>Install Validator Tycoon</b><br>Full screen, one tap from your home screen.</span><button type="button" class="go">Install</button><button type="button" class="x" aria-label="Not now">✕</button>';
+    const done = () => { bar.remove(); try { localStorage.setItem('vt_install_ask', String(Date.now())); } catch(e){} };
+    bar.querySelector('.go').onclick = () => { done(); V.run(); };
+    bar.querySelector('.x').onclick = done;
+    document.body.appendChild(bar); };
+  const css = document.createElement('style');
+  css.textContent = '#vt-inst{position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:9000;display:flex;align-items:center;gap:10px;padding:10px 10px 10px 12px;background:#11132e;color:#eef0ff;border:1px solid rgba(255,255,255,.16);border-radius:14px;box-shadow:0 10px 40px rgba(0,0,0,.5);font:13px/1.35 Inter,system-ui,sans-serif}'
+    + '#vt-inst img{width:40px;height:40px;border-radius:10px}#vt-inst span{flex:1}#vt-inst button{min-height:44px;border:0;border-radius:10px;font-weight:700;font-size:14px;color:#fff}'
+    + '#vt-inst .go{padding:0 16px;background:linear-gradient(90deg,#ff3cac,#a45bff,#2b86c5)}#vt-inst .x{width:44px;background:rgba(255,255,255,.08)}';
+  document.head.appendChild(css);
+  setTimeout(show, 120000); document.addEventListener('vt-install-change', () => { if (document.getElementById('vt-inst') && !V.can()) document.getElementById('vt-inst').remove(); });
+})();
 </script>
 </body>
 </html>
