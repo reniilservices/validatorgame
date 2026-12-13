@@ -706,23 +706,36 @@ sb('leaderboard?select=rank,company_name,net_worth&order=net_worth.desc&limit=10
 <script>
 (() => {
   if ('serviceWorker' in navigator && location.protocol === 'https:') addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+  const ua = navigator.userAgent || '';
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
-  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+  const ios = /iPhone|iPad|iPod/.test(ua) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(ua));
+  const android = /Android/i.test(ua);
+  const phone = ios || android || /Mobile/i.test(ua);
+  // wallet apps' built-in browsers (MetaMask, Trust, Coinbase, Rabby, Internet Money…) can't install web apps
+  const inApp = phone && (/MetaMask|Trust|CoinbaseWallet|Rabby|InternetMoney|TokenPocket|OKApp|Bitget|imToken|; wv\)|FBAN|FBAV|Instagram|Twitter/i.test(ua) || (!!window.ethereum && !/Safari\//.test(ua) && ios));
+  const link = location.origin + '/play';
   let deferred = null;
   const VTI = window.VTInstall = {
-    standalone, ios,
-    can: () => !standalone && (!!deferred || ios),
+    standalone, ios, android, phone, inApp,
+    can: () => !standalone && (!!deferred || phone),
     async run(){
       if (deferred){ deferred.prompt(); const r = await deferred.userChoice.catch(() => null); deferred = null; VTI.changed(); return r && r.outcome; }
-      if (ios) VTI.iosHelp();
+      VTI.help();
     },
-    iosHelp(){
+    help(){
       if (document.getElementById('vt-ios')) return;
-      const d = document.createElement('div'); d.id = 'vt-ios'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'Install on iPhone');
-      d.innerHTML = '<div class="vt-ios-card"><b>Install Validator Tycoon</b><ol><li>Tap the <b>Share</b> button <span aria-hidden="true">⬆︎</span> in Safari’s toolbar.</li><li>Choose <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>. The game opens full screen from its icon.</li></ol><button type="button">Got it</button></div>';
-      d.querySelector('button').onclick = () => d.remove(); d.onclick = e => { if (e.target === d) d.remove(); };
+      const steps = inApp
+        ? `<p>Wallet apps can't install games. Open the game in <b>${ios ? 'Safari' : 'Chrome'}</b> to install it:</p><ol><li>Tap <b>Copy link</b> below.</li><li>Open <b>${ios ? 'Safari' : 'Chrome'}</b> and paste it in the address bar.</li><li>${ios ? 'Tap <b>Share</b> ⬆︎ → <b>Add to Home Screen</b>.' : 'Tap <b>Install</b> when it appears, or ⋮ → <b>Install app</b>.'}</li></ol><p style="opacity:.8;font-size:13px">To sign in with your wallet from the installed game, use the wallet buttons on its sign-in screen.</p>`
+        : ios
+        ? `<ol><li>Tap the <b>Share</b> button <span aria-hidden="true">⬆︎</span> in Safari’s toolbar.</li><li>Choose <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>. The game opens full screen from its icon.</li></ol>`
+        : `<ol><li>Tap the <b>⋮</b> menu at the top right of Chrome.</li><li>Choose <b>Install app</b> (or <b>Add to Home screen</b>).</li><li>Tap <b>Install</b>. The game opens full screen from its icon.</li></ol>`;
+      const d = document.createElement('div'); d.id = 'vt-ios'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'Install Validator Tycoon');
+      d.innerHTML = `<div class="vt-ios-card"><b>Install Validator Tycoon</b>${steps}${inApp ? '<button type="button" class="cp">Copy link</button>' : ''}<button type="button" class="ok">Got it</button></div>`;
+      d.querySelector('.ok').onclick = () => d.remove(); d.onclick = e => { if (e.target === d) d.remove(); };
+      const cp = d.querySelector('.cp'); if (cp) cp.onclick = async () => { try { await navigator.clipboard.writeText(link); cp.textContent = '✓ Link copied'; } catch(e){ prompt('Copy this link:', link); } };
       document.body.appendChild(d);
     },
+    iosHelp(){ VTI.help(); },
     changed(){ document.dispatchEvent(new Event('vt-install-change')); }
   };
   addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e; VTI.changed(); });
@@ -730,7 +743,8 @@ sb('leaderboard?select=rank,company_name,net_worth&order=net_worth.desc&limit=10
   const css = document.createElement('style');
   css.textContent = '#vt-ios{position:fixed;inset:0;z-index:99999;background:rgba(4,5,15,.72);display:flex;align-items:flex-end;justify-content:center;padding:16px}'
     + '.vt-ios-card{background:#11132e;color:#eef0ff;border:1px solid rgba(255,255,255,.14);border-radius:16px;padding:18px 20px;max-width:380px;width:100%;font:15px/1.45 Inter,system-ui,sans-serif}'
-    + '.vt-ios-card ol{margin:10px 0 14px;padding-left:20px}.vt-ios-card button{width:100%;min-height:44px;border:0;border-radius:11px;background:linear-gradient(90deg,#ff3cac,#a45bff,#2b86c5);color:#fff;font-weight:700;font-size:15px}';
+    + '.vt-ios-card ol{margin:10px 0 14px;padding-left:20px}.vt-ios-card p{margin:8px 0}.vt-ios-card button{width:100%;min-height:44px;border:0;border-radius:11px;background:linear-gradient(90deg,#ff3cac,#a45bff,#2b86c5);color:#fff;font-weight:700;font-size:15px;margin-top:8px}'
+    + '.vt-ios-card button.cp{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.2)}';
   document.head.appendChild(css);
 })();
 </script>

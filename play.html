@@ -701,6 +701,9 @@ const actions = {
   rival(){ scene3.rivalVisits(); },
   lowgfx(){ S.lowGfx = !S.lowGfx; scene3.applyGfx(); render(true); },
   help(){ showHelp(); },
+  cityYes(){ if (S.city || !ui.cityPick || !CITIES.some(c => c[0] === ui.cityPick)) return closeModal();
+    S.city = ui.cityPick; ui.cityPick = null; closeModal(); log(`📍 Your HQ is now on the world map in ${S.city}.`, 'good'); globe.refresh(); save(); if (online.user) cloudSync(true); render(true); },
+  cityNo(){ ui.cityPick = null; closeModal(); render(true); },
   saveName(id){
     const el = document.getElementById(typeof id === 'string' && id ? id : 'coname');
     const v = ((el ? el.value : ui.nameDraft) || '').replace(/\s+/g, ' ').trim().slice(0, 28);
@@ -734,7 +737,8 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', e => {
   if (e.target.dataset.input === 'farmcity'){ ui.farmCity = e.target.value; render(true); }
-  if (e.target.dataset.input === 'city'){ S.city = e.target.value || null; if (S.city) log(`📍 Your company is now on the world map in ${S.city}.`, 'good'); globe.refresh(); render(true); }
+  if (e.target.dataset.input === 'city' && !S.city && e.target.value){ ui.cityPick = e.target.value;
+    showModal(`<h2>📍 Set your HQ in ${esc(ui.cityPick)}?</h2><p>Your company will appear on the world map in <b>${esc(ui.cityPick)}</b>. <b>This is permanent</b>: you can't move your HQ later.</p><p class="note">You can still open server farms in other cities from the Build tab.</p><div class="btns"><button class="btn" data-act="cityYes">Yes, set my HQ</button><button class="btn ghost" data-act="cityNo">Choose another</button></div>`); }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset && (e.target.dataset.input === 'name' || e.target.dataset.input === 'firstname')){ e.preventDefault(); actions.saveName(e.target.id); } });
 const pbody = $('#pbody');
@@ -1981,8 +1985,9 @@ function guildCard(g){
 function tabNetwork(){
   const cos = NET.companies(), countries = new Set(cos.map(c=>c.cc)).size;
   let h = `<div class="sec"><h3>World map</h3><div class="card"><div class="row"><div><div class="name">🌍 Validator World</div><div class="desc">${cos.length} companies in ${countries} countries.${NET.mode==='simulated'?' Other companies are computer-run. Sign in to see real players.':` ${online.realCos.length} real player${online.realCos.length===1?'':'s'} online with you (👤).`}</div></div><button class="btn sm" data-act="world">Open globe</button></div>
-    <div class="desc" style="margin-top:8px">Your city on the map (pick one; your real location is never used)</div>
-    <select data-input="city">${S.city?'':'<option value="">— choose a city —</option>'}${CITIES.map(c=>`<option value="${esc(c[0])}" ${S.city===c[0]?'selected':''}>${esc(c[0])} ${FLAGS(c[1])}</option>`).join('')}</select></div></div>`;
+    ${S.city ? `<div class="desc" style="margin-top:8px">📍 Your HQ: <b>${esc(S.city)} ${FLAGS((CITIES.find(c => c[0] === S.city) || [])[1] || '')}</b>. Your HQ city is permanent.</div>`
+      : `<div class="desc" style="margin-top:8px">Choose your HQ city on the map. <b>You can only choose once.</b> Your real location is never used.</div>
+    <select data-input="city"><option value="">— choose a city —</option>${CITIES.map(c=>`<option value="${esc(c[0])}">${esc(c[0])} ${FLAGS(c[1])}</option>`).join('')}</select>`}</div></div>`;
   const c = ui.sel && company(ui.sel);
   if (c) h += `<div class="sec"><h3>Selected company</h3>${companyCard(c)}</div>`;
   const dels = Object.entries(S.dels);
@@ -3201,23 +3206,36 @@ boot();
 <script>
 (() => {
   if ('serviceWorker' in navigator && location.protocol === 'https:') addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+  const ua = navigator.userAgent || '';
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
-  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+  const ios = /iPhone|iPad|iPod/.test(ua) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(ua));
+  const android = /Android/i.test(ua);
+  const phone = ios || android || /Mobile/i.test(ua);
+  // wallet apps' built-in browsers (MetaMask, Trust, Coinbase, Rabby, Internet Money…) can't install web apps
+  const inApp = phone && (/MetaMask|Trust|CoinbaseWallet|Rabby|InternetMoney|TokenPocket|OKApp|Bitget|imToken|; wv\)|FBAN|FBAV|Instagram|Twitter/i.test(ua) || (!!window.ethereum && !/Safari\//.test(ua) && ios));
+  const link = location.origin + '/play';
   let deferred = null;
   const VTI = window.VTInstall = {
-    standalone, ios,
-    can: () => !standalone && (!!deferred || ios),
+    standalone, ios, android, phone, inApp,
+    can: () => !standalone && (!!deferred || phone),
     async run(){
       if (deferred){ deferred.prompt(); const r = await deferred.userChoice.catch(() => null); deferred = null; VTI.changed(); return r && r.outcome; }
-      if (ios) VTI.iosHelp();
+      VTI.help();
     },
-    iosHelp(){
+    help(){
       if (document.getElementById('vt-ios')) return;
-      const d = document.createElement('div'); d.id = 'vt-ios'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'Install on iPhone');
-      d.innerHTML = '<div class="vt-ios-card"><b>Install Validator Tycoon</b><ol><li>Tap the <b>Share</b> button <span aria-hidden="true">⬆︎</span> in Safari’s toolbar.</li><li>Choose <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>. The game opens full screen from its icon.</li></ol><button type="button">Got it</button></div>';
-      d.querySelector('button').onclick = () => d.remove(); d.onclick = e => { if (e.target === d) d.remove(); };
+      const steps = inApp
+        ? `<p>Wallet apps can't install games. Open the game in <b>${ios ? 'Safari' : 'Chrome'}</b> to install it:</p><ol><li>Tap <b>Copy link</b> below.</li><li>Open <b>${ios ? 'Safari' : 'Chrome'}</b> and paste it in the address bar.</li><li>${ios ? 'Tap <b>Share</b> ⬆︎ → <b>Add to Home Screen</b>.' : 'Tap <b>Install</b> when it appears, or ⋮ → <b>Install app</b>.'}</li></ol><p style="opacity:.8;font-size:13px">To sign in with your wallet from the installed game, use the wallet buttons on its sign-in screen.</p>`
+        : ios
+        ? `<ol><li>Tap the <b>Share</b> button <span aria-hidden="true">⬆︎</span> in Safari’s toolbar.</li><li>Choose <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>. The game opens full screen from its icon.</li></ol>`
+        : `<ol><li>Tap the <b>⋮</b> menu at the top right of Chrome.</li><li>Choose <b>Install app</b> (or <b>Add to Home screen</b>).</li><li>Tap <b>Install</b>. The game opens full screen from its icon.</li></ol>`;
+      const d = document.createElement('div'); d.id = 'vt-ios'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'Install Validator Tycoon');
+      d.innerHTML = `<div class="vt-ios-card"><b>Install Validator Tycoon</b>${steps}${inApp ? '<button type="button" class="cp">Copy link</button>' : ''}<button type="button" class="ok">Got it</button></div>`;
+      d.querySelector('.ok').onclick = () => d.remove(); d.onclick = e => { if (e.target === d) d.remove(); };
+      const cp = d.querySelector('.cp'); if (cp) cp.onclick = async () => { try { await navigator.clipboard.writeText(link); cp.textContent = '✓ Link copied'; } catch(e){ prompt('Copy this link:', link); } };
       document.body.appendChild(d);
     },
+    iosHelp(){ VTI.help(); },
     changed(){ document.dispatchEvent(new Event('vt-install-change')); }
   };
   addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e; VTI.changed(); });
@@ -3225,20 +3243,20 @@ boot();
   const css = document.createElement('style');
   css.textContent = '#vt-ios{position:fixed;inset:0;z-index:99999;background:rgba(4,5,15,.72);display:flex;align-items:flex-end;justify-content:center;padding:16px}'
     + '.vt-ios-card{background:#11132e;color:#eef0ff;border:1px solid rgba(255,255,255,.14);border-radius:16px;padding:18px 20px;max-width:380px;width:100%;font:15px/1.45 Inter,system-ui,sans-serif}'
-    + '.vt-ios-card ol{margin:10px 0 14px;padding-left:20px}.vt-ios-card button{width:100%;min-height:44px;border:0;border-radius:11px;background:linear-gradient(90deg,#ff3cac,#a45bff,#2b86c5);color:#fff;font-weight:700;font-size:15px}';
+    + '.vt-ios-card ol{margin:10px 0 14px;padding-left:20px}.vt-ios-card p{margin:8px 0}.vt-ios-card button{width:100%;min-height:44px;border:0;border-radius:11px;background:linear-gradient(90deg,#ff3cac,#a45bff,#2b86c5);color:#fff;font-weight:700;font-size:15px;margin-top:8px}'
+    + '.vt-ios-card button.cp{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.2)}';
   document.head.appendChild(css);
 })();
 </script>
 <script>
 // Phone install banner: shown after a few minutes of play, at most once a week, never inside the installed app.
 (() => { const V = window.VTInstall; if (!V || V.standalone) return;
-  const phone = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || navigator.maxTouchPoints > 1;
-  if (!phone) return;
+  if (!V.phone) return;   // phones only: desktop players use their wallet extension in the browser
   let last = 0; try { last = +localStorage.getItem('vt_install_ask') || 0; } catch(e){}
   if (Date.now() - last < 7 * 864e5) return;
   const show = () => { if (!V.can() || document.getElementById('vt-inst')) return;
     const bar = document.createElement('div'); bar.id = 'vt-inst';
-    bar.innerHTML = '<img src="/icons/icon-192.png" alt=""><span><b>Install Validator Tycoon</b><br>Full screen, one tap from your home screen.</span><button type="button" class="go">Install</button><button type="button" class="x" aria-label="Not now">✕</button>';
+    bar.innerHTML = '<img src="/icons/icon-192.png?v=2" alt=""><span><b>Install Validator Tycoon</b><br>' + (V.inApp ? 'Play full screen from your home screen.' : 'Full screen, one tap from your home screen.') + '</span><button type="button" class="go">Install</button><button type="button" class="x" aria-label="Not now">✕</button>';
     const done = () => { bar.remove(); try { localStorage.setItem('vt_install_ask', String(Date.now())); } catch(e){} };
     bar.querySelector('.go').onclick = () => { done(); V.run(); };
     bar.querySelector('.x').onclick = done;
@@ -3248,7 +3266,7 @@ boot();
     + '#vt-inst img{width:40px;height:40px;border-radius:10px}#vt-inst span{flex:1}#vt-inst button{min-height:44px;border:0;border-radius:10px;font-weight:700;font-size:14px;color:#fff}'
     + '#vt-inst .go{padding:0 16px;background:linear-gradient(90deg,#ff3cac,#a45bff,#2b86c5)}#vt-inst .x{width:44px;background:rgba(255,255,255,.08)}';
   document.head.appendChild(css);
-  setTimeout(show, 120000); document.addEventListener('vt-install-change', () => { if (document.getElementById('vt-inst') && !V.can()) document.getElementById('vt-inst').remove(); });
+  setTimeout(show, 30000); document.addEventListener('vt-install-change', () => { if (document.getElementById('vt-inst') && !V.can()) document.getElementById('vt-inst').remove(); });
 })();
 </script>
 </body>
