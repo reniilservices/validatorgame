@@ -199,3 +199,16 @@ Tests: `contracts/test/rewards-test.mjs` (purchase split, publisher cap, veto, c
 4. Plan the Liberty Launch campaign: no GPLS feature works until graduation (192M PLS).
 5. Seed the rewards pool (buy GPLS on the curve and send it to the pool), or announce that free rewards start after the first purchases.
 6. Each month, compare GPLS's price with item prices; change coin prices in `gpls_shop.price_coins`, never the 1,000-coin ratio.
+
+## Live on PulseChain (chain 369)
+
+| | Address |
+|---|---|
+| GPLS token (Liberty Launch) | `0xe9cdc533173737c752effd7214f3c7f7ebca7707` |
+| GplsGame (checkout + staking), verified | `0x736b33a7706823d480b122b426efe5ec728ae260` |
+| SeasonPrizePool, verified | `0xf51bfe85be3be951c331cd62a6ed88fa59d945a7` |
+| Treasury | `0xe8d918734fc5bd5677633c2f90e5a84a4f5fbd83` |
+| Publisher (weekly payouts) | `0x184671698eb1b136ca86b9f56699680f74dcdce9` |
+| Owner of both contracts | `0x306327b3d6188183cb23eaa9d2252ab79aa9116c` |
+
+Settings: stakers 10%, prize pool 20%, treasury 70%; instant-unstake penalty 5%; unstake wait 24 h; publisher weekly limit 20,000 GPLS; cancel window 24 h. Explorer: https://api.scan.pulsechain.com

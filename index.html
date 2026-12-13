@@ -167,6 +167,11 @@ nav .xlink{flex-shrink:0}
 .ca code{font-family:var(--mono);font-size:14px;background:rgba(0,0,0,.35);border:1px solid var(--line);padding:9px 12px;border-radius:10px;color:#d9dcff;word-break:break-all}
 .facts{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:46px}
 .fact{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px}
+.contracts{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:22px;margin-top:18px}
+.contracts h3{margin:0 0 6px;font-size:20px}.contracts>p{color:var(--dim);margin:0 0 10px;font-size:14.5px}
+.crow{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px 18px;padding:12px 0;border-top:1px solid var(--line)}
+.crow b{display:block;font-size:15px}.crow small{display:block;color:var(--dim);font-size:13px;margin-top:2px}
+.crow .mono{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:13px;color:var(--cyan);word-break:break-all;min-height:44px;display:inline-flex;align-items:center}
 .fact span{display:block;font-size:12.5px;color:var(--dim);letter-spacing:.08em;text-transform:uppercase;font-weight:700}
 .fact b{display:block;font-size:22px;margin-top:6px;overflow-wrap:anywhere}
 @media (max-width:540px){ .fact b{font-size:18px} .fact{padding:14px} }
@@ -498,6 +503,12 @@ footer .small{width:100%;font-size:12.5px;opacity:.8}
 </div></section>
 
 <section id="faq" style="padding-top:40px"><div class="wrap">
+  <div class="contracts rv">
+    <h3>Contracts on PulseChain</h3>
+    <p>Both game contracts are verified on the explorer, so anyone can read their code. Nobody can mint GPLS or take the GPLS players stake; prize winners claim their own payouts.</p>
+    <div class="crow"><div><b>GPLS token</b><small>The coin itself, on Liberty Launch</small></div><a class="mono" href="https://api.scan.pulsechain.com/token/0xe9cdc533173737c752effd7214f3c7f7ebca7707" target="_blank" rel="noopener">0xe9cdc533173737c752effd7214f3c7f7ebca7707</a></div><div class="crow"><div><b>Checkout &amp; staking (GplsGame)</b><small>Takes in-game payments; 10% to stakers, 20% to prizes, 70% to the treasury. Verified.</small></div><a class="mono" href="https://api.scan.pulsechain.com/address/0x736b33a7706823d480b122b426efe5ec728ae260" target="_blank" rel="noopener">0x736b33a7706823d480b122b426efe5ec728ae260</a></div><div class="crow"><div><b>Weekly prize pool (SeasonPrizePool)</b><small>Holds ranked entry fees and free rewards; players claim their own winnings. Verified.</small></div><a class="mono" href="https://api.scan.pulsechain.com/address/0xf51bfe85be3be951c331cd62a6ed88fa59d945a7" target="_blank" rel="noopener">0xf51bfe85be3be951c331cd62a6ed88fa59d945a7</a></div><div class="crow"><div><b>Treasury</b><small>Receives 70% of purchases to run and grow the game.</small></div><a class="mono" href="https://api.scan.pulsechain.com/address/0xe8d918734fc5bd5677633c2f90e5a84a4f5fbd83" target="_blank" rel="noopener">0xe8d918734fc5bd5677633c2f90e5a84a4f5fbd83</a></div>
+  </div>
+
   <div class="center"><div class="kicker rv">FAQ</div><h2 class="rv">Questions, <span class="grad">answered.</span></h2></div>
   <div class="faq">
     <details class="rv"><summary>Is Validator Tycoon free?</summary><p>Yes. It runs in your browser on desktop and mobile with nothing to install. You can play the whole game without spending anything.</p></details>
