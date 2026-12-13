@@ -934,7 +934,7 @@ async function cloudStart(){
 }
 /* ---------- wallet sign-in (Sign-In with Ethereum on PulseChain; no email, no password) ---------- */
 const PULSECHAIN = { chainId:'0x171', chainName:'PulseChain', nativeCurrency:{ name:'Pulse', symbol:'PLS', decimals:18 },
-  rpcUrls:['https://rpc.pulsechain.com'], blockExplorerUrls:['https://scan.pulsechain.com'] };
+  rpcUrls:['https://rpc.pulsechain.com'], blockExplorerUrls:['https://api.scan.pulsechain.com'] };
 const wallets = new Map();
 addEventListener('eip6963:announceProvider', e => { const d = e.detail; if (d && d.info && d.provider){ wallets.set(d.info.uuid || d.info.rdns || d.info.name, d); if (ui.authOpen) showAuth(); } });
 try { dispatchEvent(new Event('eip6963:requestProvider')); } catch(e){}
@@ -1462,7 +1462,7 @@ async function walletForPayments(){
 async function gplsPay(id){
   const item = gpls.shop.find(x => x.id === id);
   if (!item || !gplsLive() || gpls.busy) return;
-  if (!gplsShopOpen()) return log('🪙 The GPLS shop opens after GPLS launches.', 'warn');
+  if (!gplsShopOpen()) return log('🪙 The GPLS shop opens when GPLS graduates on Liberty Launch.', 'warn');
   if (kindOf(id) === 'item' && hasItem(id)) return log('You already own that.', 'warn');
   const wa = walletOfUser(online.user); if (!wa) return showAuth();
   let units = gplsUnits(item.price_gpls);
@@ -1525,7 +1525,7 @@ function showGplsAbout(){
 }
 function gplsSection(){
   if (!online.user || !gpls.cfg) return '';
-  if (!gplsLive()) return `<div class="sec"><h3>🪙 GPLS</h3><div class="card"><div class="desc">GPLS, the game's PulseChain token, is coming. Spend it on Founder items, longer offline earnings and an extra crew slot.</div><div class="btns"><button class="btn sm ghost" data-act="gplsAbout">About GPLS</button></div></div></div>`;
+  if (!gplsLive()) return `<div class="sec"><h3>🪙 GPLS</h3><div class="card"><div class="desc">${gpls.cfg.token ? `GPLS is live on Liberty Launch. The in-game shop opens when it graduates.${gpls.cfg.buy_url ? ` <a href="${esc(gpls.cfg.buy_url)}" target="_blank" rel="noopener">Get GPLS ↗</a>` : ''}` : `GPLS, the game's PulseChain token, is coming.`} Spend it on Founder items, longer offline earnings and an extra crew slot.</div><div class="btns"><button class="btn sm ghost" data-act="gplsAbout">About GPLS</button></div></div></div>`;
   const wa = walletOfUser(online.user);
   const open = gplsShopOpen(), dis = !walletOfUser(online.user) || gpls.busy ? 'disabled' : '';
   const packs = gpls.shop.filter(it => kindOf(it.id) !== 'item').map(it => { const units = gplsUnits(it.price_gpls);

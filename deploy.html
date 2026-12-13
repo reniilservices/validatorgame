@@ -57,7 +57,7 @@ textarea{width:100%;min-height:150px;border-radius:10px;border:1px solid var(--l
 <div class="card warn">
 <b>Before you start</b>
 <p>• The wallet you connect becomes the <b>owner</b> of both contracts (it can change fees, the treasury and the payout wallet). Use a hardware wallet if you can, never a wallet whose key has been shared.</p>
-<p>• Do a practice run on <b>PulseChain Testnet v4</b> first. It is free: get test PLS from the faucet linked on the <a href="https://scan.v4.testnet.pulsechain.com" target="_blank" rel="noopener">testnet explorer</a>.</p>
+<p>• Do a practice run on <b>PulseChain Testnet v4</b> first. It is free: get test PLS from the faucet linked on the <a href="https://api.scan.v4.testnet.pulsechain.com" target="_blank" rel="noopener">testnet explorer</a>.</p>
 <p>• On mainnet, GPLS can't be sent anywhere until it graduates on Liberty Launch, so the contracts sit idle until then. Keep the in-game shop and ranked switched off until graduation.</p>
 </div>
 
@@ -129,8 +129,8 @@ textarea{width:100%;min-height:150px;border-radius:10px;border:1px solid var(--l
 (() => {
 const A = JSON.parse(document.getElementById('artifacts').textContent);
 const NETS = {
-  943: { name:'PulseChain Testnet v4', hex:'0x3af', rpc:'https://rpc.v4.testnet.pulsechain.com', scan:'https://scan.v4.testnet.pulsechain.com', sym:'tPLS' },
-  369: { name:'PulseChain', hex:'0x171', rpc:'https://rpc.pulsechain.com', scan:'https://scan.pulsechain.com', sym:'PLS' },
+  943: { name:'PulseChain Testnet v4', hex:'0x3af', rpc:'https://rpc.v4.testnet.pulsechain.com', scan:'https://api.scan.v4.testnet.pulsechain.com', sym:'tPLS' },
+  369: { name:'PulseChain', hex:'0x171', rpc:'https://rpc.pulsechain.com', scan:'https://api.scan.pulsechain.com', sym:'PLS' },
 };
 const $ = id => document.getElementById(id), E = ethers;
 const log = (m, cls) => { const d = document.createElement('div'); if (cls) d.className = cls; d.textContent = new Date().toLocaleTimeString() + '  ' + m; $('log').prepend(d); };
@@ -138,6 +138,7 @@ let wallet = null, provider = null, signer = null, me = null, chainId = 0, token
 const net = () => +document.querySelector('input[name=net]:checked').value;
 const KEY = () => 'vt_deploy_' + net();
 let S = {};
+const OFFICIAL_GPLS = '0xe9cdc533173737c752effd7214f3c7f7ebca7707';   // GPLS on PulseChain mainnet (Liberty Launch)
 const load = () => { try { S = JSON.parse(localStorage.getItem(KEY()) || '{}'); } catch(e){ S = {}; } };
 const save = () => { try { localStorage.setItem(KEY(), JSON.stringify(S)); } catch(e){} };
 const fields = ['token','treasury','publisher','cap','veto','rewardBps','prizeBps','penaltyBps','cooldown'];
@@ -337,7 +338,7 @@ $('reset').onclick = () => { if (!confirmText(`Forget this browser's saved deplo
 $('connect').onclick = () => connect().catch(e => log(e.shortMessage || e.message, 'err'));
 $('runAll').onclick = runNext;
 document.querySelectorAll('input[name=net]').forEach(r => r.onchange = async () => { load(); fillSettings(); if (wallet) { try { await ensureChain(); } catch(e){ log(e.message, 'err'); } await refresh(); } else render(); });
-function fillSettings(){ if (S.settings) fields.forEach(f => { if (S.settings[f] != null) $(f).value = S.settings[f]; }); }
+function fillSettings(){ $('token').value = net() === 369 ? OFFICIAL_GPLS : ''; if (S.settings) fields.forEach(f => { if (S.settings[f] != null && !(f === 'token' && net() === 369)) $(f).value = S.settings[f]; }); }
 load(); fillSettings(); render();
 log('Ready. Pick a network and connect your wallet.');
 })();
