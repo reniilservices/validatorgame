@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Validator Tycoon · Contract deployment</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<style>
+:root{--bg:#07081a;--card:#0f1230;--line:rgba(255,255,255,.12);--text:#eef0ff;--dim:#a3a9cc;--pink:#ff3cac;--violet:#a45bff;--cyan:#2bd4ff;--good:#3cf29a;--bad:#ff6b7d;--warn:#ffc24b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 Inter,system-ui,-apple-system,Segoe UI,sans-serif}
+main{max-width:860px;margin:0 auto;padding:28px 18px 80px}
+h1{font-size:28px;margin:0 0 4px}
+h2{font-size:18px;margin:0 0 12px;display:flex;align-items:center;gap:10px}
+h2 .n{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:rgba(164,91,255,.2);border:1px solid rgba(164,91,255,.5);font-size:14px}
+p{margin:6px 0}
+.sub{color:var(--dim);margin:0 0 20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;margin:16px 0}
+.warn{border-color:rgba(255,194,75,.45);background:rgba(255,194,75,.07)}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+@media(max-width:640px){.grid{grid-template-columns:1fr}}
+label{display:block;font-size:13px;font-weight:600;color:var(--dim);margin-bottom:5px}
+input,select{width:100%;min-height:44px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:#080a22;color:var(--text);font:14px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+input:focus,select:focus{outline:2px solid var(--violet);outline-offset:1px}
+.hint{font-size:12.5px;color:var(--dim);margin-top:4px}
+button{min-height:44px;padding:0 18px;border-radius:11px;border:0;font:700 14px Inter,system-ui,sans-serif;color:#fff;cursor:pointer;background:linear-gradient(90deg,var(--pink),var(--violet),#2b86c5)}
+button.ghost{background:rgba(255,255,255,.07);border:1px solid var(--line)}
+button:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.net{display:flex;gap:10px;flex-wrap:wrap}
+.net label{display:flex;align-items:center;gap:8px;padding:10px 14px;border:1px solid var(--line);border-radius:11px;cursor:pointer;color:var(--text);font-size:14px;margin:0;min-height:44px}
+.net input{width:auto;min-height:0}
+.step{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:12px;align-items:start;padding:14px 0;border-top:1px solid var(--line)}
+.step:first-of-type{border-top:0}
+.dot{width:28px;height:28px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;font-size:13px;font-weight:700}
+.step.done .dot{background:var(--good);border-color:var(--good);color:#04130b}
+.step.busy .dot{border-color:var(--cyan);animation:spin 1s linear infinite;border-top-color:transparent}
+@keyframes spin{to{transform:rotate(360deg)}}
+.step b{display:block}
+.step .d{color:var(--dim);font-size:13px}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;word-break:break-all}
+a{color:var(--cyan)}
+.ok{color:var(--good)}.err{color:var(--bad)}.wtxt{color:var(--warn)}
+#log{max-height:220px;overflow:auto;background:#06071a;border:1px solid var(--line);border-radius:10px;padding:10px;font:12.5px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td{padding:8px 6px;border-top:1px solid var(--line);vertical-align:top}
+td:first-child{color:var(--dim);width:34%}
+textarea{width:100%;min-height:150px;border-radius:10px;border:1px solid var(--line);background:#080a22;color:var(--text);font:12.5px ui-monospace,Menlo,Consolas,monospace;padding:10px}
+</style>
+</head>
+<body>
+<main>
+<h1>Contract deployment</h1>
+<p class="sub">Validator Tycoon · deploys the GPLS checkout and staking contract and the weekly prize pool from your own wallet. Every step is a transaction you approve. Nothing leaves your wallet without your click.</p>
+
+<div class="card warn">
+<b>Before you start</b>
+<p>• The wallet you connect becomes the <b>owner</b> of both contracts (it can change fees, the treasury and the payout wallet). Use a hardware wallet if you can, never a wallet whose key has been shared.</p>
+<p>• Do a practice run on <b>PulseChain Testnet v4</b> first. It is free: get test PLS from the faucet linked on the <a href="https://scan.v4.testnet.pulsechain.com" target="_blank" rel="noopener">testnet explorer</a>.</p>
+<p>• On mainnet, GPLS can't be sent anywhere until it graduates on Liberty Launch, so the contracts sit idle until then. Keep the in-game shop and ranked switched off until graduation.</p>
+</div>
+
+<section class="card">
+<h2><span class="n">1</span>Network and wallet</h2>
+<div class="net" role="radiogroup" aria-label="Network">
+<label><input type="radio" name="net" value="943" checked> Testnet v4 (practice)</label>
+<label><input type="radio" name="net" value="369"> PulseChain mainnet</label>
+</div>
+<div class="row" style="margin-top:14px">
+<button id="connect" type="button">Connect wallet</button>
+<span id="who" class="mono"></span>
+</div>
+<p id="wstatus" class="hint"></p>
+</section>
+
+<section class="card">
+<h2><span class="n">2</span>Settings</h2>
+<div class="grid">
+<div style="grid-column:1/-1">
+<label for="token">GPLS token address</label>
+<div class="row"><input id="token" placeholder="0x… from Liberty Launch" autocomplete="off" style="flex:1;min-width:240px"><button id="mkToken" type="button" class="ghost">Deploy a practice token</button></div>
+<p id="tokInfo" class="hint">Paste the token address from Liberty Launch. It's checked on-chain before anything is deployed, and it can't be changed after.</p>
+</div>
+<div><label for="treasury">Treasury wallet</label><input id="treasury" placeholder="0x…" autocomplete="off"><p class="hint">Gets 70% of every purchase. A separate wallet, ideally a multisig.</p></div>
+<div><label for="publisher">Payout (publisher) wallet</label><input id="publisher" placeholder="0x…" autocomplete="off"><p class="hint">The game server's PUBLISHER_KEY wallet. Only posts weekly results; can't withdraw.</p></div>
+<div><label for="cap">Publisher weekly limit (GPLS)</label><input id="cap" value="20000" inputmode="decimal"><p class="hint">The most free-reward GPLS it may post per week, on top of that week's ranked entry fees.</p></div>
+<div><label for="veto">Cancel window (hours)</label><input id="veto" value="24" inputmode="numeric"><p class="hint">Payouts open this long after posting, so you can cancel a wrong week.</p></div>
+<div><label for="rewardBps">Stakers' share of purchases (%)</label><input id="rewardBps" value="10" inputmode="decimal"></div>
+<div><label for="prizeBps">Prize pool share of purchases (%)</label><input id="prizeBps" value="20" inputmode="decimal"></div>
+<div><label for="penaltyBps">Instant-unstake penalty (%)</label><input id="penaltyBps" value="5" inputmode="decimal"></div>
+<div><label for="cooldown">Unstake wait (hours)</label><input id="cooldown" value="24" inputmode="numeric"></div>
+</div>
+<p id="setWarn" class="hint wtxt"></p>
+</section>
+
+<section class="card">
+<h2><span class="n">3</span>Deploy</h2>
+<div id="steps"></div>
+<p id="cost" class="hint"></p>
+<div class="row" style="margin-top:8px"><button id="runAll" type="button">Run the next step</button><button id="reset" type="button" class="ghost">Start over on this network</button></div>
+</section>
+
+<section class="card" id="results" hidden>
+<h2><span class="n">4</span>Results</h2>
+<table id="resTable"></table>
+<p style="margin-top:14px"><b>Send these settings to Claude</b> (they are public addresses, nothing secret):</p>
+<textarea id="forClaude" readonly></textarea>
+<div class="row" style="margin-top:8px"><button id="copyRes" type="button" class="ghost">Copy</button></div>
+<p style="margin-top:18px"><b>Verify the contracts on the explorer</b> so players can read the code:</p>
+<p class="hint">For each contract: open its verify link → choose <b>Via Standard Input JSON</b> → compiler <span class="mono" id="cver"></span>, optimization <b>Yes</b>, runs <b>200</b>, EVM version <b>paris</b> → upload its file below → paste its constructor arguments.</p>
+<div id="verify"></div>
+</section>
+
+<section class="card">
+<h2><span class="n">5</span>Hand ownership to another wallet <span class="hint" style="font-weight:400">(optional)</span></h2>
+<p class="hint">Both contracts use a two-step handover: this wallet offers ownership, then the new wallet must connect here and accept it. Until it accepts, nothing changes.</p>
+<div class="row"><input id="newOwner" placeholder="New owner 0x…" style="flex:1;min-width:240px"><button id="offer" type="button" class="ghost">Offer ownership</button><button id="accept" type="button" class="ghost">Accept (as new owner)</button></div>
+</section>
+
+<section class="card"><h2>Activity</h2><div id="log" aria-live="polite"></div></section>
+</main>
+
+<script src="/vendor/ethers-6.17.0.umd.min.js"></script>
+<script id="artifacts" type="application/json">__ARTIFACTS__</script>
+<script id="std-SeasonPrizePool" type="application/json">__STD_POOL__</script>
+<script id="std-GplsGame" type="application/json">__STD_GAME__</script>
+<script>
+(() => {
+const A = JSON.parse(document.getElementById('artifacts').textContent);
+const NETS = {
+  943: { name:'PulseChain Testnet v4', hex:'0x3af', rpc:'https://rpc.v4.testnet.pulsechain.com', scan:'https://scan.v4.testnet.pulsechain.com', sym:'tPLS' },
+  369: { name:'PulseChain', hex:'0x171', rpc:'https://rpc.pulsechain.com', scan:'https://scan.pulsechain.com', sym:'PLS' },
+};
+const $ = id => document.getElementById(id), E = ethers;
+const log = (m, cls) => { const d = document.createElement('div'); if (cls) d.className = cls; d.textContent = new Date().toLocaleTimeString() + '  ' + m; $('log').prepend(d); };
+let wallet = null, provider = null, signer = null, me = null, chainId = 0, tokenInfo = null;
+const net = () => +document.querySelector('input[name=net]:checked').value;
+const KEY = () => 'vt_deploy_' + net();
+let S = {};
+const load = () => { try { S = JSON.parse(localStorage.getItem(KEY()) || '{}'); } catch(e){ S = {}; } };
+const save = () => { try { localStorage.setItem(KEY(), JSON.stringify(S)); } catch(e){} };
+const fields = ['token','treasury','publisher','cap','veto','rewardBps','prizeBps','penaltyBps','cooldown'];
+
+// ---------- wallet
+const found = new Map();
+addEventListener('eip6963:announceProvider', e => { const d = e.detail; if (d && d.provider) found.set(d.info.rdns || d.info.uuid, d); });
+dispatchEvent(new Event('eip6963:requestProvider'));
+async function connect(){
+  const list = [...found.values()];
+  wallet = list.length ? list[0].provider : window.ethereum;
+  if (list.length > 1){ const names = list.map((w, i) => `${i + 1}. ${w.info.name}`).join('\n');
+    const pick = prompt('Several wallets found. Which one?\n' + names, '1'); const i = (+pick || 1) - 1; if (list[i]) wallet = list[i].provider; }
+  if (!wallet) return $('wstatus').textContent = 'No wallet found. Open this page on a computer with MetaMask, Rabby or Internet Money installed.';
+  await wallet.request({ method:'eth_requestAccounts' });
+  wallet.on && wallet.on('chainChanged', () => refresh());
+  wallet.on && wallet.on('accountsChanged', () => refresh());
+  await ensureChain(); await refresh();
+}
+async function ensureChain(){
+  const N = NETS[net()];
+  try { await wallet.request({ method:'wallet_switchEthereumChain', params:[{ chainId:N.hex }] }); }
+  catch (e) { if (e.code === 4902 || /unrecognized|not added|unknown/i.test(e.message || '')){
+      await wallet.request({ method:'wallet_addEthereumChain', params:[{ chainId:N.hex, chainName:N.name, rpcUrls:[N.rpc], blockExplorerUrls:[N.scan], nativeCurrency:{ name:N.sym, symbol:N.sym, decimals:18 } }] });
+    } else throw e; }
+}
+async function refresh(){
+  if (!wallet) return;
+  provider = new E.BrowserProvider(wallet); signer = await provider.getSigner(); me = await signer.getAddress();
+  chainId = Number((await provider.getNetwork()).chainId);
+  const bal = await provider.getBalance(me);
+  const N = NETS[net()];
+  $('who').textContent = `${me.slice(0,6)}…${me.slice(-4)} · ${Number(E.formatEther(bal)).toLocaleString(undefined,{maximumFractionDigits:2})} ${N.sym}`;
+  $('wstatus').innerHTML = chainId === net() ? `<span class="ok">Connected to ${N.name}. This wallet will own the contracts.</span>`
+    : `<span class="err">Your wallet is on another network. <button type="button" id="sw" class="ghost">Switch to ${N.name}</button></span>`;
+  if ($('sw')) $('sw').onclick = () => ensureChain().then(refresh).catch(e => log(e.message, 'err'));
+  $('connect').textContent = 'Reconnect';
+  await checkToken(); await sync(); render(); estimate();
+}
+
+// ---------- settings
+function readSettings(){
+  const v = Object.fromEntries(fields.map(f => [f, $(f).value.trim()]));
+  const out = { errors:[], warns:[] };
+  const addr = (k, label) => { if (!E.isAddress(v[k])) { out.errors.push(`${label}: not a valid address.`); return null; } return E.getAddress(v[k]); };
+  out.token = addr('token', 'GPLS token'); out.treasury = addr('treasury', 'Treasury'); out.publisher = addr('publisher', 'Publisher');
+  const pct = (k, label, max) => { const n = parseFloat(v[k]); if (!(n >= 0 && n <= max)) out.errors.push(`${label}: 0 to ${max}%.`); return Math.round(n * 100); };
+  out.rewardBps = pct('rewardBps', "Stakers' share", 20); out.prizeBps = pct('prizeBps', 'Prize share', 30); out.penaltyBps = pct('penaltyBps', 'Penalty', 20);
+  if (out.rewardBps + out.prizeBps > 10000) out.errors.push('Shares add up to more than 100%.');
+  const h = (k, label, max) => { const n = parseFloat(v[k]); if (!(n >= 0 && n <= max)) out.errors.push(`${label}: 0 to ${max} hours.`); return Math.round(n * 3600); };
+  out.veto = h('veto', 'Cancel window', 168); out.cooldown = h('cooldown', 'Unstake wait', 720);
+  try { out.cap = E.parseUnits(v.cap || '0', 18); } catch(e){ out.errors.push('Publisher limit: enter a number.'); }
+  if (me && out.treasury === me) out.warns.push('The treasury is the same wallet as the owner. A separate wallet is safer.');
+  if (me && out.publisher === me) out.warns.push("The publisher is the owner wallet. Use a separate wallet: its key lives on the game server.");
+  if (out.publisher && out.publisher === out.treasury) out.warns.push('The publisher and treasury should be different wallets.');
+  return out;
+}
+fields.forEach(f => $(f).addEventListener('input', () => { S.settings = Object.fromEntries(fields.map(k => [k, $(k).value])); save(); if (f === 'token') checkToken(); render(); }));
+async function checkToken(){
+  tokenInfo = null; const a = $('token').value.trim();
+  if (!E.isAddress(a)) { $('tokInfo').textContent = "Paste the token address from Liberty Launch. It's checked on-chain before anything is deployed, and it can't be changed after."; return; }
+  if (!provider || chainId !== net()) { $('tokInfo').textContent = 'Connect your wallet to check this token.'; return; }
+  try {
+    const code = await provider.getCode(a); if (code === '0x') throw new Error('No contract at that address on ' + NETS[net()].name + '.');
+    const t = new E.Contract(a, ['function name() view returns (string)','function symbol() view returns (string)','function decimals() view returns (uint8)','function totalSupply() view returns (uint256)','function balanceOf(address) view returns (uint256)'], provider);
+    const [name, symbol, dec, sup] = await Promise.all([t.name(), t.symbol(), t.decimals(), t.totalSupply()]);
+    tokenInfo = { name, symbol, decimals:Number(dec) };
+    $('tokInfo').innerHTML = Number(dec) === 18
+      ? `<span class="ok">✓ ${esc(name)} (${esc(symbol)}), 18 decimals, supply ${Number(E.formatUnits(sup, 18)).toLocaleString()}.</span>`
+      : `<span class="err">This token has ${dec} decimals. The game expects 18. Check the address.</span>`;
+    if (Number(dec) !== 18) tokenInfo = null;
+  } catch (e) { $('tokInfo').innerHTML = `<span class="err">${esc(e.shortMessage || e.message)}</span>`; }
+  render();
+}
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+// ---------- steps
+const STEPS = [
+  { id:'pool', title:'Deploy the weekly prize pool', desc:s => `SeasonPrizePool, holding ${tokenInfo ? tokenInfo.symbol : 'GPLS'} for ranked and free weekly rewards.` },
+  { id:'game', title:'Deploy the checkout and staking contract', desc:s => `GplsGame: ${s.rewardBps/100}% of each purchase to stakers, the rest to the treasury; ${s.penaltyBps/100}% instant-unstake penalty, ${s.cooldown/3600} h wait.` },
+  { id:'link', title:'Send the prize share to the pool', desc:s => `GplsGame.setPrizePool: ${s.prizeBps/100}% of every purchase goes to the prize pool. Treasury then gets ${100 - (s.rewardBps + s.prizeBps)/100}%.` },
+  { id:'pub', title:'Set the payout wallet', desc:s => `SeasonPrizePool.setPublisher: ${s.publisher ? s.publisher.slice(0,8) + '…' : '—'} may post up to ${$('cap').value || 0} GPLS of free rewards a week, opening after ${s.veto/3600} h.` },
+];
+function render(){
+  const s = readSettings();
+  $('setWarn').innerHTML = [...s.errors.map(e => `<span class="err">${esc(e)}</span>`), ...s.warns.map(esc)].join('<br>');
+  $('steps').innerHTML = STEPS.map((st, i) => {
+    const done = S[st.id], busy = S.busy === st.id;
+    const tx = S.tx && S.tx[st.id] ? ` · <a href="${NETS[net()].scan}/tx/${S.tx[st.id]}" target="_blank" rel="noopener">transaction</a>` : '';
+    const addr = (st.id === 'pool' || st.id === 'game') && done ? `<div class="mono">${done}</div>` : '';
+    return `<div class="step ${done ? 'done' : ''} ${busy ? 'busy' : ''}"><div class="dot">${done ? '✓' : i + 1}</div><div><b>${st.title}</b><div class="d">${esc(st.desc(s))}${tx}</div>${addr}</div><div></div></div>`;
+  }).join('');
+  const next = STEPS.find(st => !S[st.id]);
+  const ready = wallet && chainId === net() && tokenInfo && !s.errors.length && !S.busy;
+  $('runAll').disabled = !ready || !next;
+  $('runAll').textContent = next ? `Run step ${STEPS.indexOf(next) + 1}: ${next.title.toLowerCase()}` : 'All steps done';
+  $('mkToken').hidden = net() !== 943;
+  showResults();
+}
+async function send(stepId, fn){
+  S.busy = stepId; render();
+  try {
+    log(`Step "${stepId}": waiting for your wallet…`);
+    const res = await fn();
+    S.tx = S.tx || {}; S.tx[stepId] = res.hash; save(); log(`Sent ${res.hash}. Waiting for confirmation…`);
+    const rc = await res.wait(1); if (!rc || rc.status !== 1) throw new Error('The transaction failed on-chain.');
+    log(`Confirmed in block ${rc.blockNumber}.`, 'ok'); return rc;
+  } finally { S.busy = null; save(); render(); }
+}
+async function runNext(){
+  const s = readSettings(); if (s.errors.length) return;
+  if (S.token && S.token !== s.token && (S.pool || S.game)) return log('These contracts were deployed for a different token. Use "Start over" to deploy fresh ones.', 'err');
+  S.token = s.token; save();
+  const next = STEPS.find(st => !S[st.id]); if (!next) return;
+  try {
+    if (next.id === 'pool'){
+      const f = new E.ContractFactory(A.SeasonPrizePool.abi, A.SeasonPrizePool.bytecode, signer);
+      let c; await send('pool', async () => { c = await f.deploy(s.token); return c.deploymentTransaction(); });
+      S.pool = await c.getAddress(); S.poolArgs = f.interface.encodeDeploy([s.token]);
+    } else if (next.id === 'game'){
+      const f = new E.ContractFactory(A.GplsGame.abi, A.GplsGame.bytecode, signer);
+      const args = [s.token, s.treasury, s.rewardBps, s.penaltyBps, s.cooldown];
+      let c; await send('game', async () => { c = await f.deploy(...args); return c.deploymentTransaction(); });
+      S.game = await c.getAddress(); S.gameArgs = f.interface.encodeDeploy(args); S.treasury = s.treasury;
+    } else if (next.id === 'link'){
+      const g = new E.Contract(S.game, A.GplsGame.abi, signer);
+      await send('link', () => g.setPrizePool(S.pool, s.prizeBps)); S.link = true; S.prizeBps = s.prizeBps;
+    } else if (next.id === 'pub'){
+      const p = new E.Contract(S.pool, A.SeasonPrizePool.abi, signer);
+      await send('pub', () => p.setPublisher(s.publisher, s.cap, s.veto)); S.pub = true; S.publisher = s.publisher;
+    }
+    save(); await sync(); render();
+  } catch (e) { log(e.code === 'ACTION_REJECTED' ? 'You cancelled in your wallet.' : (e.shortMessage || e.message), 'err'); render(); }
+}
+// re-read what's already on-chain, so a refresh or a second visit picks up where it left off
+async function sync(){
+  if (!provider || chainId !== net()) return;
+  try {
+    if (S.pool && (await provider.getCode(S.pool)) === '0x') { log('Saved prize-pool address has no contract on this network; clearing it.', 'wtxt'); S = { settings:S.settings }; save(); return; }
+    if (S.game){ const g = new E.Contract(S.game, A.GplsGame.abi, provider);
+      S.link = (await g.prizePool()).toLowerCase() === String(S.pool).toLowerCase() || undefined; }
+    if (S.pool){ const p = new E.Contract(S.pool, A.SeasonPrizePool.abi, provider);
+      const pub = await p.publisher(); S.pub = pub !== E.ZeroAddress || undefined; if (S.pub) S.publisher = pub; }
+    save();
+  } catch (e) { log('Could not read the contracts: ' + (e.shortMessage || e.message), 'err'); }
+}
+async function estimate(){
+  if (!provider || chainId !== net()) return;
+  try { const fd = await provider.getFeeData(); const gp = fd.maxFeePerGas || fd.gasPrice; if (!gp) return;
+    const total = 3_500_000n * gp; $('cost').textContent = `All four steps use about 3.5 million gas: roughly ${(n => n.toLocaleString(undefined,{maximumFractionDigits: n < 10 ? 4 : 0}))(Number(E.formatEther(total)))} ${NETS[net()].sym} at today's gas price. Keep a little extra in the wallet.`;
+  } catch(e){}
+}
+function showResults(){
+  const done = S.pool && S.game && S.link && S.pub; $('results').hidden = !done; if (!done) return;
+  const N = NETS[net()], s = readSettings();
+  const link = a => `<a class="mono" href="${N.scan}/address/${a}" target="_blank" rel="noopener">${a}</a>`;
+  $('resTable').innerHTML = `<tr><td>Network</td><td>${N.name} (${net()})</td></tr><tr><td>GPLS token</td><td>${link(S.token)}</td></tr><tr><td>GplsGame (checkout)</td><td>${link(S.game)}</td></tr><tr><td>SeasonPrizePool</td><td>${link(S.pool)}</td></tr><tr><td>Treasury</td><td>${link(S.treasury)}</td></tr><tr><td>Publisher</td><td>${link(S.publisher)}</td></tr><tr><td>Owner</td><td>${link(me || '')}</td></tr>`;
+  $('forClaude').value = JSON.stringify({ network:N.name, chainId:net(), token:S.token.toLowerCase(), checkout:S.game.toLowerCase(), ranked_pool:S.pool.toLowerCase(), treasury:S.treasury.toLowerCase(), publisher:S.publisher.toLowerCase(), owner:(me || '').toLowerCase(), prize_share_pct:(S.prizeBps ?? s.prizeBps) / 100 }, null, 2);
+  $('cver').textContent = A.compiler;
+  $('verify').innerHTML = [['SeasonPrizePool', S.pool, S.poolArgs], ['GplsGame', S.game, S.gameArgs]].map(([name, addr, args]) => `
+    <div class="card" style="margin:10px 0;padding:14px"><b>${name}</b>
+    <p><a href="${N.scan}/address/${addr}/verify-via-standard-json-input/new" target="_blank" rel="noopener">Open verify page</a> · <a href="#" data-dl="${name}">Download ${name}.json</a></p>
+    <p class="hint">Constructor arguments (without 0x):</p><div class="mono">${(args || '').replace(/^0x/, '')}</div></div>`).join('');
+  document.querySelectorAll('[data-dl]').forEach(a => a.onclick = ev => { ev.preventDefault(); const n = a.dataset.dl;
+    const blob = new Blob([document.getElementById('std-' + n).textContent], { type:'application/json' });
+    const u = URL.createObjectURL(blob), x = document.createElement('a'); x.href = u; x.download = n + '.json'; x.click(); setTimeout(() => URL.revokeObjectURL(u), 2000); });
+}
+
+// ---------- practice token, ownership
+$('mkToken').onclick = async () => {
+  if (net() !== 943) return; if (!signer) return log('Connect your wallet first.', 'err');
+  try { const f = new E.ContractFactory(A.TestGPLS.abi, A.TestGPLS.bytecode, signer);
+    let c; await send('token', async () => { c = await f.deploy(); return c.deploymentTransaction(); });
+    $('token').value = await c.getAddress(); $('token').dispatchEvent(new Event('input')); log('Practice token deployed: 100,000,000 tGPLS in your wallet.', 'ok');
+  } catch (e) { log(e.code === 'ACTION_REJECTED' ? 'You cancelled in your wallet.' : (e.shortMessage || e.message), 'err'); }
+};
+$('offer').onclick = async () => {
+  const to = $('newOwner').value.trim(); if (!E.isAddress(to)) return log('Enter the new owner address.', 'err');
+  if (!S.pool || !S.game) return log('Deploy the contracts first.', 'err');
+  if (!confirmText(`Offer ownership of BOTH contracts to ${to}? It only takes effect when that wallet accepts.`)) return;
+  try { const g = new E.Contract(S.game, A.GplsGame.abi, signer), p = new E.Contract(S.pool, A.SeasonPrizePool.abi, signer);
+    await send('offer-game', () => g.transferOwnership(to)); await send('offer-pool', () => p.transferOwnership(to));
+    log(`Offered. Now connect ${to.slice(0,8)}… here and press "Accept".`, 'ok');
+  } catch (e) { log(e.shortMessage || e.message, 'err'); }
+};
+$('accept').onclick = async () => {
+  if (!S.pool || !S.game) return log('This browser has no deployment saved for this network.', 'err');
+  try { const g = new E.Contract(S.game, A.GplsGame.abi, signer), p = new E.Contract(S.pool, A.SeasonPrizePool.abi, signer);
+    await send('accept-game', () => g.acceptOwnership()); await send('accept-pool', () => p.acceptOwnership());
+    log('You now own both contracts.', 'ok');
+  } catch (e) { log(e.shortMessage || e.message, 'err'); }
+};
+const confirmText = m => window.confirm(m);
+$('copyRes').onclick = () => navigator.clipboard.writeText($('forClaude').value).then(() => log('Copied.', 'ok'));
+$('reset').onclick = () => { if (!confirmText(`Forget this browser's saved deployment on ${NETS[net()].name}? Contracts already on-chain stay there; you'd deploy new ones.`)) return;
+  const keep = S.settings; S = { settings:keep }; save(); render(); log('Cleared. Ready to deploy fresh contracts.'); };
+$('connect').onclick = () => connect().catch(e => log(e.shortMessage || e.message, 'err'));
+$('runAll').onclick = runNext;
+document.querySelectorAll('input[name=net]').forEach(r => r.onchange = async () => { load(); fillSettings(); if (wallet) { try { await ensureChain(); } catch(e){ log(e.message, 'err'); } await refresh(); } else render(); });
+function fillSettings(){ if (S.settings) fields.forEach(f => { if (S.settings[f] != null) $(f).value = S.settings[f]; }); }
+load(); fillSettings(); render();
+log('Ready. Pick a network and connect your wallet.');
+})();
+</script>
+</body>
+</html>
