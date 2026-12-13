@@ -114,6 +114,7 @@
   }
   #modal a:not(.btn), #pbody .note a{color:#7fc4ff}
   .wlist{display:flex;flex-direction:column;gap:8px;margin:10px 0}
+  a.btn{text-decoration:none}
   .wbtn{display:flex;align-items:center;gap:10px;justify-content:flex-start;text-align:left}
   .wbtn img{width:22px;height:22px;border-radius:5px}
 #visitbar{position:fixed;top:64px;left:50%;transform:translateX(-50%);z-index:30;display:flex;gap:10px;align-items:center;background:rgba(10,14,30,.88);border:1px solid rgba(43,212,255,.6);border-radius:12px;padding:8px 12px;font-size:13px;color:#fff;backdrop-filter:blur(6px);white-space:nowrap}
@@ -628,6 +629,9 @@ const actions = {
       log(`🛡️ You founded ${name}! Real players can now find it and join.`, 'good'); globe.refresh(); render(true); return; }
     if (!spend(GUILD_FOUND_COST)) return; NET.foundGuild(name); log(`🛡️ You founded ${name}! Companies will start joining.`, 'good'); globe.refresh(); },
   authWallet(id){ signInWallet(id); }, authGuest(){ authDo('guest'); },
+  async copyGameLink(){ const u = location.origin + location.pathname;
+    try { await navigator.clipboard.writeText(u); authMsg('✓ Link copied. Paste it into your wallet app\'s Browser tab.'); }
+    catch(e){ prompt('Copy this link, then paste it into your wallet app\'s browser:', u); } },
   authOffline(){ try { localStorage.setItem('vt_offline', '1'); } catch(e){} ui.authOpen = false; closeModal(); log('Playing offline. Sign in any time from the Company tab.'); },
   authOpen(){ showAuth(); },
   async authOut(){ await cloudSync(true); clearInterval(online.timer); await online.sb.auth.signOut(); online.user = null; online.status = 'signedout'; online.realCos = []; online.realGuilds = []; online.realDeleg = 0; Object.assign(real, realEmpty()); Object.assign(gpls, gplsEmpty());
@@ -936,6 +940,22 @@ function walletChoices(){
   if (CLOUD.wcProjectId) list.push({ id:'walletconnect', name:'WalletConnect (phone wallet)', icon:'' });
   return list;
 }
+const isPhone = () => /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent || ''));
+// Phone browsers (Chrome, Safari) have no wallet built in: offer to reopen the game inside a wallet app's own browser.
+function walletAppLinks(){
+  const page = location.origin + location.pathname, bare = page.replace(/^https?:\/\//, ''), enc = encodeURIComponent(page);
+  return [
+    { name:'MetaMask', href:'https://link.metamask.io/dapp/' + bare },
+    { name:'Trust Wallet', href:'https://link.trustwallet.com/open_url?coin_id=60&url=' + enc },
+    { name:'Coinbase Wallet', href:'https://go.cb-w.com/dapp?cb_url=' + enc },
+  ];
+}
+function phoneWalletHelp(){
+  const links = walletAppLinks().map(l => `<a class="btn wbtn" href="${esc(l.href)}" rel="noopener">📱 Open in ${esc(l.name)}</a>`).join('');
+  return `<p style="margin:4px 0 8px">On a phone, Chrome and Safari can't reach your wallet. Open the game inside your wallet app:</p>
+    <div class="wlist">${links}<button class="btn wbtn" data-act="copyGameLink">🔗 Copy game link</button></div>
+    <p class="note">Internet Money, Rabby or another wallet: copy the link, open the wallet app, go to its <b>Browser</b> tab and paste it there.</p>`;
+}
 const shortAddr = a => a ? a.slice(0, 6) + '…' + a.slice(-4) : '';
 function walletOfUser(u){
   if (!u || u.is_anonymous) return null;
@@ -949,7 +969,8 @@ function showAuth(msg = ''){
   const btns = ws.map(w => `<button class="btn wbtn" data-act="authWallet" data-arg="${esc(w.id)}">${/^data:image\//.test(w.icon || '') ? `<img src="${esc(w.icon)}" alt="">` : '🔐'} ${esc(w.name)}</button>`).join('');
   showModal(`<h2>Play online</h2>
     <p>Connect your PulseChain wallet to save in the cloud, appear on the world map, stake with real players, join real guilds and link the real validators you run.</p>
-    <div class="wlist">${btns || '<div class="desc">No wallet found in this browser. Install a wallet extension (for example Internet Money, Rabby or MetaMask), or open this page in your wallet app\'s built-in browser.</div>'}</div>
+    ${ws.length ? `<div class="wlist">${btns}</div>` : ''}
+    ${!ws.some(w => w.provider) && isPhone() ? phoneWalletHelp() : (!ws.length ? '<div class="wlist"><div class="desc">No wallet found in this browser. Install a wallet extension (for example Internet Money, Rabby or MetaMask), or open this page in your wallet app\'s built-in browser.</div></div>' : '')}
     <p class="note">Signing in only asks your wallet to sign a message. It is free, sends no transaction and moves no funds. We never see your keys.</p>
     <div class="btns" style="margin-top:10px"><button class="btn ghost" data-act="authGuest">Play as guest</button><button class="btn ghost" data-act="authOffline">Play offline</button></div>
     <p id="au_msg" style="color:${msg.startsWith('✓')?'var(--good)':'var(--bad)'};min-height:1em">${esc(msg)}</p>
@@ -958,12 +979,16 @@ function showAuth(msg = ''){
   ui.authOpen = true;
 }
 const authMsg = m => { const el = document.getElementById('au_msg'); if (el){ el.textContent = m; el.style.color = m.startsWith('✓') ? 'var(--good)' : 'var(--bad)'; } };
-async function walletConnectProvider(){
+let wcProv = null;
+async function walletConnectProvider(connect = true){
+  if (wcProv){ if (connect && !(wcProv.accounts || []).length) await wcProv.connect(); return wcProv; }
   const { EthereumProvider } = await withTimeout(import('https://cdn.jsdelivr.net/npm/@walletconnect/ethereum-provider@2/+esm'), 20000);
   const p = await EthereumProvider.init({ projectId:CLOUD.wcProjectId, chains:[369], optionalChains:[1], showQrModal:true,
     rpcMap:{ 369:'https://rpc.pulsechain.com', 1:'https://ethereum-rpc.publicnode.com' },
     metadata:{ name:'Validator Tycoon', description:'Run a PulseChain validator company', url:location.origin, icons:[location.origin + '/icons/icon-192.png'] } });
-  await p.connect(); return p;
+  wcProv = p;
+  if (connect && !(p.accounts || []).length) await p.connect();   // a session saved from an earlier visit is reused without a new prompt
+  return p;
 }
 async function switchChain(prov, hex){
   try { await prov.request({ method:'wallet_switchEthereumChain', params:[{ chainId:hex }] }); return true; }
@@ -1423,7 +1448,9 @@ async function walletForPayments(){
   const tryProv = async p => { try { const a = await p.request({ method:'eth_accounts' }); return (a || []).map(x => x.toLowerCase()).includes(wa) ? p : null; } catch(e){ return null; } };
   if (online.walletProv && await tryProv(online.walletProv)) return online.walletProv;
   for (const w of walletChoices()) if (w.provider){ const p = await tryProv(w.provider); if (p) return (online.walletProv = p); }
-  const first = walletChoices().find(w => w.provider); if (!first) throw new Error('No wallet found in this browser.');
+  if (CLOUD.wcProjectId){ const p = await walletConnectProvider(); if (await tryProv(p)) return (online.walletProv = p);
+    throw new Error(`Switch your wallet to ${shortAddr(wa)}, the address you signed in with.`); }
+  const first = walletChoices().find(w => w.provider); if (!first) throw new Error(isPhone() ? 'No wallet in this browser. Open the game in your wallet app (Company tab → Connect wallet).' : 'No wallet found in this browser.');
   await first.provider.request({ method:'eth_requestAccounts' });
   if (!(await tryProv(first.provider))) throw new Error(`Switch your wallet to ${shortAddr(wa)}, the address you signed in with.`);
   return (online.walletProv = first.provider);
