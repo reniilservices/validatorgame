@@ -95,6 +95,9 @@
   .wtop{position:absolute;top:8px;left:8px;right:8px;display:flex;gap:8px;align-items:center;justify-content:space-between;pointer-events:none}
   .wtop > *{pointer-events:auto}
   #wstats{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:7px 10px;font-size:13px}
+  #wcard{position:absolute;left:8px;bottom:8px;display:none;max-width:300px;background:rgba(10,11,19,.95);border:1px solid rgba(255,60,172,.5);border-radius:10px;padding:9px 11px;font-size:12px;line-height:1.45;z-index:3}
+  #wcard.on{display:block} #wcard .btns{margin-top:6px}
+  .vbtn{padding:1px 7px!important;margin-left:6px;font-size:11px!important}
   #wtip{position:absolute;display:none;background:rgba(10,11,19,.94);border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12px;pointer-events:none;line-height:1.45;z-index:2}
   .wlegend{position:absolute;left:8px;bottom:8px;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:7px 10px;font-size:12px;color:var(--dim);line-height:1.6}
   select{width:100%;background:rgba(255,255,255,.06);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:8px;font-family:inherit;font-size:14px;margin-top:4px}
@@ -157,7 +160,7 @@
   </div>
   <div id="pbody"></div>
 </div>
-<div id="world"><canvas id="globe"></canvas><div class="wtop"><span id="wstats"></span><button class="btn sm ghost" data-act="worldClose">✕ Close globe</button></div><div id="wtip"></div>
+<div id="world"><canvas id="globe"></canvas><div class="wtop"><span id="wstats"></span><button class="btn sm ghost" data-act="worldClose">✕ Close globe</button></div><div id="wtip"></div><div id="wcard"></div>
   <div class="wlegend"><span style="color:#ff3cac">●</span> You &nbsp; <span style="color:#ffe066">●</span> You stake with them &nbsp; <span style="color:#ff3355">●</span> Slashed &nbsp; <span style="color:#7a3a4a">●</span> Offline<br>Pin color = guild · height = validators · white ripples = blocks · drag to spin, click a pin</div></div>
 <div id="modal"><div class="box" id="mbox"></div></div>
 
@@ -605,7 +608,9 @@ const actions = {
   resetYes(){ try{ localStorage.removeItem(SAVE_KEY);}catch(e){} S = freshState({seenHelp:true}); ensureWorld(); closeModal(); selected=-1; scene3.full(); render(true); },
   world(){ if (!S.city){ tab = 'network'; log('🌍 Pick your city in the Network tab to appear on the map.', 'warn'); } globe.open(); },
   worldClose(){ globe.close(); },
-  worldFocus(a){ globe.open(); globe.focus(a); },
+  worldFocus(a){ globe.open(); globe.focus(a); globe.showCard(a); },
+  globeDetails(a){ globe.showCard(null); globe.close(); actions.sel(a); },
+  globeCardClose(){ globe.showCard(null); },
   worldGuild(){ ui.sel = null; globe.open(); globe.refresh(); },
   visit(a){ visitCompany(a); },
   endVisit(){ endVisit(); },
@@ -1786,7 +1791,7 @@ function ceoSection(){
    UI RENDER
    ========================================================= */
 function leaderboard(){
-  const list = NET.companies().map(c => ({ name:(realOp(c) ? '⛓️ ' : c.real ? '👤 ' : '') + c.name, nw:c.nw, cc:c.cc }));
+  const list = NET.companies().map(c => ({ id:c.id, name:(realOp(c) ? '⛓️ ' : c.real ? '👤 ' : '') + c.name, nw:c.nw, cc:c.cc }));
   list.push({ name:S.company, nw:rankWorth(), me:true });
   return list.sort((a,b)=>b.nw-a.nw);
 }
@@ -1958,7 +1963,7 @@ function accountSection(){
 }
 function tabCompany(){
   const full = leaderboard(), myRank = full.findIndex(r => r.me);
-  const lb = full.map((r,i) => ({...r, i})).filter(r => r.i < 10 || r.me).map(r => `<div class="lb ${r.me?'me':''}"><span>#${r.i+1} ${r.cc?FLAGS(r.cc)+' ':''}${esc(r.name)}</span><span class="mono">${fmt(r.nw)}</span></div>`).join('');
+  const lb = full.map((r,i) => ({...r, i})).filter(r => r.i < 10 || r.me).map(r => `<div class="lb ${r.me?'me':''}"><span>#${r.i+1} ${r.cc?FLAGS(r.cc)+' ':''}${esc(r.name)}</span><span class="mono">${fmt(r.nw)}${r.me || !r.id ? '' : ' <button class="btn sm ghost vbtn" data-act="visit" data-arg="${r.id}" title="Visit their server room">👀 Visit</button>'}</span></div>`).join('');
   const gl = NET.guilds().slice().sort((a,b)=>guildTotal(b)-guildTotal(a)).slice(0,8).map((g,i)=>`<div class="lb ${S.guildId===g.id?'me':''}"><span>#${i+1} <span style="color:#${g.color.toString(16).padStart(6,'0')}">●</span> ${esc(g.name)}</span><span class="mono">${guildVals(g)} val · ${fmt(guildTotal(g))}</span></div>`).join('');
   const g = forkGain();
   return `${accountSection()}${gplsSection()}${mainnetSection()}<div class="sec"><h3>Company name</h3><div style="display:flex;gap:8px;align-items:center"><input type="text" maxlength="28" id="coname" value="${esc(ui.nameDraft ?? S.company)}" data-input="name" style="flex:1;min-width:0" aria-label="Company name"><button class="btn sm" data-act="saveName">Save</button></div><div class="desc" id="name_msg" style="margin-top:6px;color:${ui.nameMsg && ui.nameMsg.ok ? 'var(--good)' : 'var(--bad)'}">${ui.nameMsg && Date.now() < ui.nameMsg.until ? esc(ui.nameMsg.t) : ''}</div></div>
@@ -2042,7 +2047,7 @@ function tabNetwork(){
   }
   const list = cos.slice().sort((a,b)=>b.nw-a.nw);
   if (!list.length) h += `<div class="sec"><h3>All companies</h3><div class="note">No other players are online yet. Share the game link with friends: they'll appear here and on the globe.</div></div>`;
-  else h += `<div class="sec"><h3>All companies</h3><input type="text" placeholder="Search name, city or country…" data-input="search" value="${esc(ui.search)}" style="margin-bottom:6px"><div class="card" id="codir">${list.map(x=>`<div class="lb" style="cursor:pointer" data-act="sel" data-arg="${x.id}" data-name="${esc((x.name+' '+x.city+' '+x.cc).toLowerCase())}" ${ui.search && !(x.name+' '+x.city+' '+x.cc).toLowerCase().includes(ui.search.toLowerCase())?'style="display:none"':''}><span>${FLAGS(x.cc)} ${x.real?'👤 ':''}${esc(x.name)} <span style="color:var(--dim)">${esc(x.city)}</span></span><span class="mono">${coVals(x)} val · ${(x.comm*100).toFixed(0)}%</span></div>`).join('')}</div></div>`;
+  else h += `<div class="sec"><h3>All companies</h3><input type="text" placeholder="Search name, city or country…" data-input="search" value="${esc(ui.search)}" style="margin-bottom:6px"><div class="card" id="codir">${list.map(x=>`<div class="lb" style="cursor:pointer" data-act="sel" data-arg="${x.id}" data-name="${esc((x.name+' '+x.city+' '+x.cc).toLowerCase())}" ${ui.search && !(x.name+' '+x.city+' '+x.cc).toLowerCase().includes(ui.search.toLowerCase())?'style="display:none"':''}><span>${FLAGS(x.cc)} ${x.real?'👤 ':''}${esc(x.name)} <span style="color:var(--dim)">${esc(x.city)}</span></span><span class="mono">${coVals(x)} val · ${(x.comm*100).toFixed(0)}% <button class="btn sm ghost vbtn" data-act="visit" data-arg="${x.id}" title="Visit their server room">👀 Visit</button></span></div>`).join('')}</div></div>`;
   return h;
 }
 
@@ -3044,6 +3049,12 @@ const globe = (() => {
   let renderer, scene, camera, controls, earth, pinGroup, arcGroup, fxGroup, raf = null, built = false;
   const pins = new Map();   // id -> {g, head, spike, hit, c}
   const tip = () => document.getElementById('wtip');
+  // tapping a company on the globe shows its card with Visit / Stake buttons right there
+  function showCard(id){ const el = document.getElementById('wcard'); if (!el) return; const c = id && company(id);
+    if (!c){ el.classList.remove('on'); return; }
+    el.innerHTML = `<b>${c.real?'👤 ':''}${esc(c.name)}</b><br>${esc(c.city || '')} ${FLAGS(c.cc)} · ${coVals(c)} validators · ${(c.comm*100).toFixed(0)}% commission
+      <div class="btns"><button class="btn sm" data-act="visit" data-arg="${c.id}">👀 Visit server room</button><button class="btn sm ghost" data-act="globeDetails" data-arg="${c.id}">Stake / details</button><button class="btn sm ghost" data-act="globeCardClose">✕</button></div>`;
+    el.classList.add('on'); }
   const v3 = (lat, lon, r = 1) => { const p = (90 - lat)*Math.PI/180, t = (lon + 180)*Math.PI/180; return new THREE.Vector3(-Math.sin(p)*Math.cos(t)*r, Math.cos(p)*r, Math.sin(p)*Math.sin(t)*r); };
   function build(){
     const canvas = document.getElementById('globe');
@@ -3076,7 +3087,7 @@ const globe = (() => {
       const h = ray.intersectObjects([...pins.values()].map(p => p.hit), false); return h.length ? h[0].object.userData.id : null; };
     canvas.addEventListener('pointerdown', e => { down = { x:e.clientX, y:e.clientY }; controls.autoRotate = false; });
     canvas.addEventListener('pointerup', e => {
-      if (down && Math.hypot(e.clientX-down.x, e.clientY-down.y) < 6){ const id = hitAt(e); if (id && (id === 'me' || id.startsWith('farm'))){ tab = 'build'; render(true); } else if (id){ ui.sel = id; tab = 'network'; render(true); refresh(); } }
+      if (down && Math.hypot(e.clientX-down.x, e.clientY-down.y) < 6){ const id = hitAt(e); if (id && (id === 'me' || id.startsWith('farm'))){ tab = 'build'; render(true); } else if (id){ ui.sel = id; tab = 'network'; pbody.scrollTop = 0; render(true); refresh(); showCard(id); } else showCard(null); }
       down = null;
     });
     canvas.addEventListener('pointermove', e => {
@@ -3184,7 +3195,7 @@ const globe = (() => {
   function focus(id){
     if (!built) return;
     const c = id === 'me' ? (() => { const ci = CITIES.find(x => x[0] === S.city); return ci && { lat:ci[2], lon:ci[3] }; })() : company(id);
-    if (!c) return;
+    if (!c || !isFinite(c.lat) || !isFinite(c.lon)) return;   // companies without a city have no pin
     const target = v3(c.lat, c.lon, camera.position.length()); controls.autoRotate = false;
     const from = camera.position.clone(); let k = 0;
     const step = () => { k = Math.min(1, k + 0.05); camera.position.copy(from).lerp(target, k*k*(3-2*k)).setLength(from.length()); if (k < 1) requestAnimationFrame(step); };
@@ -3192,9 +3203,9 @@ const globe = (() => {
   }
   return {
     open(){ const first = !built; document.getElementById('world').classList.add('on'); ui.worldOpen = true; if (!built) build(); size(); refresh(); if (!raf){ last = performance.now(); loop(); } if (first && S.city) focus('me'); },
-    close(){ document.getElementById('world').classList.remove('on'); ui.worldOpen = false; if (raf){ cancelAnimationFrame(raf); raf = null; } pulses.length = 0; },
+    close(){ showCard(null); document.getElementById('world').classList.remove('on'); ui.worldOpen = false; if (raf){ cancelAnimationFrame(raf); raf = null; } pulses.length = 0; },
     refresh(){ if (ui.worldOpen) refresh(); },
-    focus,
+    focus, showCard,
   };
 })();
 
