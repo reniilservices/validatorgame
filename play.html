@@ -661,7 +661,16 @@ const actions = {
   realUnlink(i){ realCall('unlink', { ids:[i] }); },
   realGuide(){ showRealGuide(); },
   rankedEnter(a){ rankedEnter(a); }, rankedClaim(a){ rankedClaim(a); }, rankedRefresh(){ ranked.t = 0; rankedLoad(true); },
-  gplsBuy(id){ gplsPay(id); }, gplsRefresh(){ gplsLoad(true); }, gplsAbout(){ showGplsAbout(); },
+  gplsBuy(id){ gplsPay(id); }, gplsRefresh(){ gplsLoad(true); },
+  async gplsView(){   // read-only: asks the browser wallet for its address, no signature, no transaction
+    const w = walletChoices().find(x => x.provider);
+    if (!w){ if (isPhone()) return phoneWalletHelp(); const a = (prompt('Paste your PulseChain wallet address to see its GPLS:') || '').trim().toLowerCase();
+      if (!/^0x[0-9a-f]{40}$/.test(a)) return a && log('That isn\'t a wallet address.', 'warn'); try { localStorage.setItem('vt_gpls_view', a); } catch(e){} }
+    else { try { const acc = await w.provider.request({ method:'eth_requestAccounts' }); const a = String(acc && acc[0] || '').toLowerCase();
+        if (!/^0x[0-9a-f]{40}$/.test(a)) return; try { localStorage.setItem('vt_gpls_view', a); } catch(e){} }
+      catch (e) { return log(e && e.code === 4001 ? 'You cancelled in your wallet.' : 'Could not read your wallet address.', 'warn'); } }
+    gpls.bal = null; render(true); await gplsBalance(); render(true); },
+  gplsViewOff(){ try { localStorage.removeItem('vt_gpls_view'); } catch(e){} gpls.bal = null; render(true); }, gplsAbout(){ showGplsAbout(); },
   gplsStake(){ gplsStakeTx('stake'); }, gplsUnstake(){ gplsStakeTx('unstake'); }, gplsWithdraw(){ gplsStakeTx('withdraw'); }, gplsClaim(){ gplsStakeTx('claim'); }, gplsUnstakeNow(){ gplsStakeTx('instant'); },
   async projNew(){ const name = (document.getElementById('pj_name')?.value || '').trim(); const g = guild(S.guildId);
     if (!g || !g.real) return; if (name.length < 3) return log('Give the project a name (3+ letters).', 'warn');
@@ -1373,16 +1382,27 @@ const coinRate = () => Math.max(0, +(gpls.cfg && gpls.cfg.coins_per_gpls) || 100
 const hexPad = h => h.replace(/^0x/, '').padStart(64, '0');
 function gplsUnits(x){ const [i, f = ''] = String(x).split('.'); return BigInt(i || '0') * 10n ** 18n + BigInt((f + '0'.repeat(18)).slice(0, 18) || '0'); }
 const fmtGpls = u => { const n = Number(u / 10n ** 12n) / 1e6; return n.toLocaleString('en-US', { maximumFractionDigits: n < 10 ? 4 : 2 }); };
+const PULSE_RPCS = ['https://rpc.pulsechain.com', 'https://pulsechain-rpc.publicnode.com'];
 async function pulseRpc(method, params){
-  const r = await withTimeout(fetch('https://rpc.pulsechain.com', { method:'POST', headers:{ 'content-type':'application/json' },
-    body:JSON.stringify({ jsonrpc:'2.0', id:1, method, params }) }).then(r => r.json()), 12000);
-  if (r.error) throw new Error(r.error.message || 'PulseChain RPC error'); return r.result;
+  let last;
+  for (const url of PULSE_RPCS){   // a second public RPC in case the first is slow or blocked on this network
+    try { const r = await withTimeout(fetch(url, { method:'POST', headers:{ 'content-type':'application/json' },
+        body:JSON.stringify({ jsonrpc:'2.0', id:1, method, params }) }).then(r => r.json()), 12000);
+      if (r.error) throw new Error(r.error.message || 'PulseChain RPC error'); return r.result; }
+    catch (e) { last = e; }
+  }
+  throw last || new Error('PulseChain RPC unavailable');
 }
 const ethCall = async (to, data) => { const r = await pulseRpc('eth_call', [{ to, data }, 'latest']); return r && r !== '0x' ? r : '0x0'; };
 const word = (hex, i) => BigInt('0x' + (hex.replace(/^0x/, '').slice(i * 64, i * 64 + 64) || '0'));
+// the wallet whose GPLS we show: the signed-in wallet, or (guests) a wallet connected just to view its balance
+function gplsViewAddr(){ const wa = walletOfUser(online.user); if (wa) return wa;
+  try { const v = localStorage.getItem('vt_gpls_view'); return /^0x[0-9a-f]{40}$/.test(v || '') ? v : null; } catch(e){ return null; } }
 async function gplsBalance(){
-  const wa = walletOfUser(online.user); if (!wa || !gpls.cfg || !gpls.cfg.token) return;
-  try { gpls.bal = BigInt(await ethCall(gpls.cfg.token, '0x70a08231' + hexPad(wa))); } catch (e) { gpls.bal = null; }
+  const va = gplsViewAddr(); if (!va || !gpls.cfg || !gpls.cfg.token) return;
+  try { gpls.bal = BigInt(await ethCall(gpls.cfg.token, '0x70a08231' + hexPad(va))); gpls.balAt = Date.now(); } catch (e) { if (gpls.balAddr !== va) gpls.bal = null; }
+  gpls.balAddr = va;
+  const wa = walletOfUser(online.user); if (!wa) return;   // staking needs a wallet sign-in
   const c = gpls.cfg.checkout; if (!c) return;
   try {
     const [st, pe, cd, er, rb, tr] = await Promise.all([ethCall(c, '0xaf500ba3' + hexPad(wa)), ethCall(c, '0xf44136a1' + hexPad(wa)), ethCall(c, '0x787a08a6'),
@@ -1453,6 +1473,7 @@ async function gplsStakeTx(kind){
   } finally { gpls.busy = false; render(true); }
 }
 async function gplsLoad(force = false){
+  if (online.sb && online.user && gpls.cfg && !force && gpls.bal == null && gplsViewAddr() && Date.now() - gpls.loadedAt > 10_000){ gpls.loadedAt = Date.now(); await gplsBalance(); render(true); return; }
   if (!online.sb || !online.user || (!force && Date.now() - gpls.loadedAt < 60_000)) return;
   gpls.loadedAt = Date.now();
   try {
@@ -1576,7 +1597,7 @@ function gplsSection(){
     return `<div class="row"><div><div class="name">${esc(it.name)} ${own ? '<span class="tag good">OWNED</span>' : ''}</div><div class="desc">${esc(it.description)} <span style="color:var(--dim)">Price: ${coinsFor(units)} coins.</span></div></div>
       ${own || !open ? '' : `<button class="btn sm" data-act="gplsBuy" data-arg="${esc(it.id)}" ${!wa || gpls.busy ? 'disabled' : ''}>${fmtGpls(units)} GPLS</button>`}</div>`; }).join('');
   return `<div class="sec"><h3>🪙 GPLS</h3><div class="card">
-    ${wa ? `<div class="kv"><span>Your GPLS</span><span>${gpls.bal == null ? '—' : fmtGpls(gpls.bal)}</span></div>` : `<div class="desc">Connect a wallet to buy with GPLS.</div>`}
+    ${gplsBalRow()}
     ${open ? '' : '<div class="desc" style="margin:4px 0 6px"><span class="tag">OPENS AFTER LAUNCH</span> The GPLS shop opens once GPLS has launched and has a market price, so prices are fair.</div>'}
     ${rows}
     ${packs ? `<div class="desc" style="margin:8px 0 2px;font-weight:600">Coin packs & boosts</div>${packs}${boughtHeld() >= 1 ? `<div class="note">${fmt(boughtHeld())} of your bought coins are left out of rankings right now. This fades to zero 24 hours after each purchase.</div>` : ''}` : ''}
@@ -1584,6 +1605,13 @@ function gplsSection(){
     ${gpls.busy ? `<div class="desc">${esc(gpls.msg)}</div>` : gpls.msg ? `<div class="desc">${esc(gpls.msg)}</div>` : ''}
     <div class="note" style="margin-top:6px">${gpls.cfg.checkout ? `Each payment is split on-chain: ${gpls.rewardBps ? (gpls.rewardBps/100) + '% goes to GPLS stakers, the rest' : 'it all goes'} to the game treasury.` : 'Payments go to the game treasury.'} Items unlock after PulseChain confirms them. Purchases are final. GPLS is a volatile token with no promised value; not financial advice.</div>
   </div></div>${stakeSection()}`;
+}
+function gplsBalRow(){
+  const va = gplsViewAddr(), wa = walletOfUser(online.user);
+  if (!va) return `<div class="kv"><span>Your GPLS</span><span><button class="btn sm ghost" data-act="gplsView">Show my GPLS</button></span></div><div class="desc">Connect your wallet to see your GPLS balance (read-only, nothing to sign). Sign in with that wallet to stake or buy.</div>`;
+  const short = va.slice(0, 6) + '…' + va.slice(-4);
+  return `<div class="kv"><span>Your GPLS</span><span>${gpls.bal == null ? '<span class="desc">checking…</span>' : fmtGpls(gpls.bal)}</span></div>
+    <div class="desc">Wallet ${short}${wa ? '' : ` · view only. <button class="btn sm ghost" data-act="gplsViewOff" style="padding:1px 8px">Remove</button>`}</div>`;
 }
 const coolText = () => gpls.cooldown == null ? 'cooldown' : gpls.cooldown < 172800 ? Math.round(gpls.cooldown / 3600) + '-hour' : Math.round(gpls.cooldown / 86400) + '-day';
 function stakeSection(){
