@@ -139,7 +139,7 @@
   <div class="stat hide-m"><div class="k">Income / block</div><div class="v" id="h-inc"></div></div>
   <div class="stat hide-m"><div class="k">Block</div><div class="v chain"><span class="dot" id="h-dot"></span><span id="h-block"></span></div></div>
   <div class="stat hide-m" title="Simulated in-game market. Not a real price."><div class="k">Sim market</div><div class="v" id="h-price"></div></div>
-  <div class="speed"><button data-act="speed" data-arg="0">❚❚</button><button data-act="speed" data-arg="1">1×</button><button data-act="speed" data-arg="2">2×</button><button data-act="speed" data-arg="4">4×</button></div>
+  <div class="speed"><button data-act="speed" data-arg="0" aria-label="Pause">❚❚</button><button data-act="speed" data-arg="1" aria-label="Play">▶</button></div>
   <div class="speed"><button data-act="world" style="color:var(--text)">🌍 World</button></div>
 </div>
 <div id="events"></div>
@@ -583,7 +583,7 @@ function tick(){
 function spend(c){ if (S.coins < c) return false; S.coins -= c; return true; }
 const actions = {
   tab(a){ tab = a; render(true); },
-  speed(a){ setSpeed(+a); },
+  speed(a){ setSpeed(+a ? 1 : 0); },   // one speed for everyone: 1 block per second (or paused)
   buyNode(a){ const t=+a; if (S.nodes.length >= ERAS[S.era].slots || S.era < (NODE_TYPES[t].minEra||0)) return; if (!spend(nodePrice(t))) return; S.nodes.push({type:t,status:'ok',hot:false,repairT:0}); log(`🖥️ Bought a ${NODE_TYPES[t].name}.`); scene3.syncRacks(); },
   expand(){ const e = ERAS[S.era+1]; if (!e || !spend(e.cost)) return; S.era++; log(`🏗️ Moved into the ${e.name}!`, 'good'); scene3.buildRoom(); },
   hire(){ if (S.techs >= maxTechs() || !spend(techCost())) return; S.techs++; log('👷 Hired a technician.'); scene3.syncTechs(); },
@@ -638,6 +638,7 @@ const actions = {
     if (g && g.real){ if (!await cloudCall('Withdrawing from the pool', () => online.sb.rpc('guild_pool', { p_delta:-x }))) return; S.unbonding.push({ amount:x, at:S.block+UNBOND_BLOCKS }); log(`⏳ Withdrawing ${fmt(x)} from the guild pool (${UNBOND_BLOCKS} blocks).`); render(true); return; }
     S.guildStake -= x; S.unbonding.push({ amount:x, at:S.block+UNBOND_BLOCKS }); log(`⏳ Withdrawing ${fmt(x)} from the guild pool (${UNBOND_BLOCKS} blocks).`); },
   async foundGuild(){ if (S.guildId) return; const el = document.getElementById('gname'); const name = (el && el.value.trim().slice(0,32)) || `${S.company} Guild`;
+    const need = guildNeeds(); if (need.length) return log(`🛡️ To found a guild you need: ${need.join(', ')}.`, 'warn');
     if (S.coins < GUILD_FOUND_COST) return;
     if (online.user){
       let gid = null;
@@ -1982,8 +1983,17 @@ function guildCard(g){
     <div class="note" style="margin-top:6px">Every 32M of pooled stake runs one guild validator on members' nodes. Rewards are split by how much each member put in${g.founder==='me'?', and as founder you also collect the guild fee from everyone else\'s share':`, minus the ${(g.fee*100).toFixed(0)}% guild fee`}.</div>
   </div>`;
 }
+// a guild has to be run by a real company: signed in (not a guest), named, on the map, and validating
+function guildNeeds(){
+  const n = [];
+  if (online.user && online.user.is_anonymous) n.push('a signed-in account (not guest play)');
+  if (!S.company || S.company === 'My Staking Co.') n.push('your own company name (Company tab)');
+  if (!S.city) n.push('an HQ city (choose it above)');
+  if (!(rt.k >= 1)) n.push('at least one running validator');
+  return n;
+}
 function tabNetwork(){
-  const cos = NET.companies(), countries = new Set(cos.map(c=>c.cc)).size;
+  const cos = NET.companies(), countries = new Set(cos.filter(c => c.city).map(c=>c.cc)).size;
   let h = `<div class="sec"><h3>World map</h3><div class="card"><div class="row"><div><div class="name">🌍 Validator World</div><div class="desc">${cos.length} companies in ${countries} countries.${NET.mode==='simulated'?' Other companies are computer-run. Sign in to see real players.':` ${online.realCos.length} real player${online.realCos.length===1?'':'s'} online with you (👤).`}</div></div><button class="btn sm" data-act="world">Open globe</button></div>
     ${S.city ? `<div class="desc" style="margin-top:8px">📍 Your HQ: <b>${esc(S.city)} ${FLAGS((CITIES.find(c => c[0] === S.city) || [])[1] || '')}</b>. Your HQ city is permanent.</div>`
       : `<div class="desc" style="margin-top:8px">Choose your HQ city on the map. <b>You can only choose once.</b> Your real location is never used.</div>
@@ -1997,7 +2007,7 @@ function tabNetwork(){
     const gs = NET.guilds().slice().sort((a,b)=>guildTotal(b)-guildTotal(a));
     h += `<div class="sec"><h3>Join a guild</h3>${gs.length ? '' : '<div class="note" style="margin-bottom:8px">No guilds yet. Found the first one and other players can join it.</div>'}${gs.map(g=>`<div class="card"><div class="row"><div><div class="name"><span style="color:#${g.color.toString(16).padStart(6,'0')}">●</span> ${esc(g.name)}</div><div class="desc">${guildMembers(g).length} members · ${guildVals(g)} validators · ${(g.fee*100).toFixed(0)}% fee</div></div><button class="btn sm" data-act="joinGuild" data-arg="${g.id}">Join</button></div></div>`).join('')}
       <div class="card"><div class="name">Found your own guild</div><div class="desc">Other companies join over time based on your reputation and how much you pool. As founder you collect a 5% fee.</div>
-      <input type="text" id="gname" maxlength="32" placeholder="Guild name" data-input="gname" value="${esc(ui.gname)}" style="margin-top:6px"><div class="btns"><button class="btn sm" data-act="foundGuild" ${S.coins<GUILD_FOUND_COST?'disabled':''}>Found guild · ${fmt(GUILD_FOUND_COST)}</button></div></div></div>`;
+      ${(gn => gn.length ? `<div class="desc" style="margin-top:8px"><b>A guild is run by a company.</b> To found one you need:</div>${gn.map(x => `<div class="desc">⏳ ${esc(x)}</div>`).join('')}` : `<input type="text" id="gname" maxlength="32" placeholder="Guild name" data-input="gname" value="${esc(ui.gname)}" style="margin-top:6px"><div class="btns"><button class="btn sm" data-act="foundGuild" ${S.coins<GUILD_FOUND_COST?'disabled':''}>Found guild · ${fmt(GUILD_FOUND_COST)}</button></div>`)(guildNeeds())}</div></div>`;
   }
   const list = cos.slice().sort((a,b)=>b.nw-a.nw);
   if (!list.length) h += `<div class="sec"><h3>All companies</h3><div class="note">No other players are online yet. Share the game link with friends: they'll appear here and on the globe.</div></div>`;
@@ -3071,7 +3081,7 @@ const globe = (() => {
   function refresh(){
     if (!built) return;
     const live = new Set();
-    NET.companies().forEach(c => {
+    NET.companies().forEach(c => { if (!c.city || !isFinite(c.lat)) return;   // no HQ city yet: listed, not on the map
       live.add(c.id);
       const h = 0.03 + Math.min(0.22, Math.log10(1 + coVals(c)) * 0.08);
       let p = pins.get(c.id);
@@ -3161,7 +3171,7 @@ const globe = (() => {
    LOOP, OFFLINE PROGRESS, BOOT
    ========================================================= */
 let timer = null;
-function setSpeed(x){ speed = x; clearInterval(timer); if (x > 0) timer = setInterval(tick, 1000/x); render(); }
+function setSpeed(x){ x = x > 0 ? 1 : 0; speed = x; clearInterval(timer); if (x > 0) timer = setInterval(tick, 1000/x); render(); }
 
 function ensureWorld(){
   if (!S.world || !S.world.companies) S.world = makeWorld(); if (!S.dels) S.dels = {};
