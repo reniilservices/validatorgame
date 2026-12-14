@@ -540,7 +540,7 @@ function tick(){
   S.deleg += Math.min(free, 150_000 * attract * (1 + totalSlots()*0.15));
 
   // unbonding
-  S.unbonding = S.unbonding.filter(u => { if (S.block >= u.at){ S.coins += u.amount; log(`🔓 ${fmt(u.amount)} finished unbonding.`); return false; } return true; });
+  S.unbonding = S.unbonding.filter(u => { if (S.block >= u.at){ S.coins += u.amount; log(`🔓 ${fmt(u.amount)} finished unbonding and is back in your coins.`); return false; } return true; });
 
   // whale trial
   if (S.ev.whale){
@@ -594,7 +594,7 @@ const actions = {
   mkt(){ if (S.marketing >= 10 || !spend(mktCost())) return; S.marketing++; log('📣 Marketing campaign launched.'); scene3.syncProps(); },
   infra(a){ if (S[a] || !spend(INFRA[a].cost)) return; S[a] = true; log(`✔️ Installed ${INFRA[a].name}.`); scene3.syncProps(); },
   stake(a){ const x = Math.floor(S.coins*(+a)); if (x <= 0) return; S.coins -= x; S.ownStake += x; const over = totalStake() - capacity(); if (over > 0) S.deleg = Math.max(0, S.deleg - over); log(`🔒 Staked ${fmt(x)}.${over>0?' Some stakers were bumped to make room.':''}`); },
-  unstake(a){ const x = Math.floor(S.ownStake*(+a)); if (x <= 0) return; S.ownStake -= x; S.unbonding.push({amount:x, at:S.block+UNBOND_BLOCKS}); log(`⏳ Unstaking ${fmt(x)} (takes ${UNBOND_BLOCKS} blocks).`); },
+  unstake(a){ const x = Math.floor(S.ownStake*(+a)); if (x <= 0) return; S.ownStake -= x; S.unbonding.push({amount:x, at:S.block+UNBOND_BLOCKS}); log(`⏳ Unstaking ${fmt(x)}: back in your coins in ${UNBOND_BLOCKS} blocks.`); },
   repair(a){ const i=+a, n=S.nodes[i]; if (!n || n.status==='ok') return; const c = Math.round(NODE_TYPES[n.type].cost*0.1); if (!spend(c)) return; n.status='ok'; n.brokenAt=null; n.assigned=false; scene3.releaseTech(i); log(`🔧 Paid for an emergency repair on node ${i+1}.`); },
   hot(a){ const n=S.nodes[+a]; if (!n) return; n.hot = !n.hot; log(n.hot ? `⚠️ Hot backup ON for node ${+a+1}. More uptime, but risk of slashing.` : `Hot backup off for node ${+a+1}.`, n.hot?'warn':''); },
   upgradeNode(a){ const i=+a, n=S.nodes[i]; if (!n || n.type>=2) return; const c = nodePrice(n.type+1) - Math.round(NODE_TYPES[n.type].cost*0.5); if (!spend(c)) return; n.type++; n.status='ok'; log(`⬆️ Node ${i+1} upgraded to ${NODE_TYPES[n.type].name}.`); scene3.syncRacks(); },
@@ -621,8 +621,8 @@ const actions = {
     S.coins -= x; NET.delegate(id, x); log(`🤝 Staked ${fmt(x)} with ${c.name} (${c.city}).`); globe.refresh(); },
   async undel(a){ const [id, p] = a.split('|'); const amt = Math.floor((S.dels[id]||0)*(+p)); if (amt <= 0) return;
     if (isReal(id)){ const c = company(id); if (!await cloudCall('Unstaking', () => online.sb.rpc('undelegate', { p_company:id.slice(2), p_amount:amt }))) return;
-      S.unbonding.push({ amount:amt, at:S.block+UNBOND_BLOCKS }); log(`⏳ Unstaking ${fmt(amt)} from ${c?.name||'player'} (${UNBOND_BLOCKS} blocks).`); render(true); return; }
-    NET.undelegate(id, amt); S.unbonding.push({ amount:amt, at:S.block+UNBOND_BLOCKS }); log(`⏳ Unstaking ${fmt(amt)} from ${company(id)?.name||'company'} (${UNBOND_BLOCKS} blocks).`); globe.refresh(); },
+      S.unbonding.push({ amount:amt, at:S.block+UNBOND_BLOCKS }); log(`⏳ Unstaking ${fmt(amt)} from ${c?.name||'player'} (back in your coins in ${UNBOND_BLOCKS} blocks).`); render(true); return; }
+    NET.undelegate(id, amt); S.unbonding.push({ amount:amt, at:S.block+UNBOND_BLOCKS }); log(`⏳ Unstaking ${fmt(amt)} from ${company(id)?.name||'company'} (back in your coins in ${UNBOND_BLOCKS} blocks).`); globe.refresh(); },
   async joinGuild(a){ if (S.guildId || !guild(a)) return; const g = guild(a);
     if (g.real){ if (!await cloudCall('Joining the guild', () => online.sb.from('guild_members').insert({ guild_id:g.uuid, player_id:uid(), stake:0 }))) return; }
     else NET.joinGuild(a);
@@ -640,8 +640,8 @@ const actions = {
     if (g && g.real){ if (!await cloudCall('Adding to the pool', () => online.sb.rpc('guild_pool', { p_delta:x }))) return; S.coins -= x; log(`🛡️ Added ${fmt(x)} to the ${g.name} pool.`); render(true); return; }
     S.coins -= x; S.guildStake += x; log(`🛡️ Added ${fmt(x)} to the ${g.name} pool.`); },
   async guildOut(a){ const x = Math.floor(S.guildStake*(+a)); if (x <= 0) return; const g = guild(S.guildId);
-    if (g && g.real){ if (!await cloudCall('Withdrawing from the pool', () => online.sb.rpc('guild_pool', { p_delta:-x }))) return; S.unbonding.push({ amount:x, at:S.block+UNBOND_BLOCKS }); log(`⏳ Withdrawing ${fmt(x)} from the guild pool (${UNBOND_BLOCKS} blocks).`); render(true); return; }
-    S.guildStake -= x; S.unbonding.push({ amount:x, at:S.block+UNBOND_BLOCKS }); log(`⏳ Withdrawing ${fmt(x)} from the guild pool (${UNBOND_BLOCKS} blocks).`); },
+    if (g && g.real){ if (!await cloudCall('Withdrawing from the pool', () => online.sb.rpc('guild_pool', { p_delta:-x }))) return; S.unbonding.push({ amount:x, at:S.block+UNBOND_BLOCKS }); log(`⏳ Withdrawing ${fmt(x)} from the guild pool (back in your coins in ${UNBOND_BLOCKS} blocks).`); render(true); return; }
+    S.guildStake -= x; S.unbonding.push({ amount:x, at:S.block+UNBOND_BLOCKS }); log(`⏳ Withdrawing ${fmt(x)} from the guild pool (back in your coins in ${UNBOND_BLOCKS} blocks).`); },
   async foundGuild(){ if (S.guildId) return; const el = document.getElementById('gname'); const name = (el && el.value.trim().slice(0,32)) || `${S.company} Guild`;
     const need = guildNeeds(); if (need.length) return log(`🛡️ To found a guild you need: ${need.join(', ')}.`, 'warn');
     if (S.coins < GUILD_FOUND_COST) return;
@@ -1913,7 +1913,8 @@ function tabStake(){
   const ts = totalStake(), k = rt.k, cap = capacity();
   const SL = totalSlots(); const nextPct = k >= SL ? 100 : ((ts % VSTAKE)/VSTAKE*100);
   const attract = (0.3 + S.rep/100) * (1 + S.marketing*0.35) * clamp(1.6 - S.commission*6, 0.1, 1.6) * (ceoSkill('louise') ? 1.15 : 1);
-  const ub = S.unbonding.map(u => `<div class="kv"><span>${fmt(u.amount)}</span><span>${u.at - S.block} blocks</span></div>`).join('');
+  const ub = S.unbonding.map(u => { const left = Math.max(0, u.at - S.block); return `<div class="kv"><span>${fmt(u.amount)}</span><span>${left} blocks (~${left < 60 ? left + 's' : Math.ceil(left/60) + ' min'})</span></div>`; }).join('');
+  const ubTotal = S.unbonding.reduce((a, u) => a + u.amount, 0);
   return `<div class="sec"><h3>Stake</h3><div class="card">
     <div class="kv"><span>Your stake</span><span>${fmt(S.ownStake)}</span></div>
     <div class="kv"><span>From stakers</span><span>${fmt(S.deleg)}</span></div>
@@ -1924,7 +1925,8 @@ function tabStake(){
     <div class="desc">${k>=SL?'Every slot is running a validator. Buy nodes or server farms to take more stake.':`${fmt(VSTAKE - ts%VSTAKE)} more stake activates validator #${k+1}.`}${k===0&&S.ownStake>0?' Until then, your stake earns 85% of the normal rate in an outside pool.':''}</div>
     <div class="btns">${[0.25,0.5,1].map(p=>`<button class="btn sm" data-act="stake" data-arg="${p}" ${S.coins<1?'disabled':''}>Stake ${p*100}%</button>`).join('')}</div>
     <div class="btns">${[0.25,0.5,1].map(p=>`<button class="btn sm ghost" data-act="unstake" data-arg="${p}" ${S.ownStake<1?'disabled':''}>Unstake ${p*100}%</button>`).join('')}</div>
-    ${ub?`<div style="margin-top:8px"><div class="desc">Unbonding</div>${ub}</div>`:''}
+    <div class="desc">Unstaked coins wait ${UNBOND_BLOCKS} blocks (about a minute), then go back to your coins.</div>
+    ${ub?`<div style="margin-top:8px"><div class="desc">Returning to your coins: ${fmt(ubTotal)}</div>${ub}</div>`:''}
   </div></div>
   <div class="sec"><h3>Commission</h3><div class="card">
     <div class="row"><div class="name">You keep <span id="comm-l">${(S.commission*100).toFixed(0)}%</span> of stakers' rewards</div></div>
@@ -1997,7 +1999,7 @@ function companyCard(c){
     <div class="btns">${[0.25,0.5,1].map(p=>`<button class="btn sm" data-act="del" data-arg="${c.id}|${p}" ${S.coins<1?'disabled':''}>Stake ${p*100}% of coins</button>`).join('')}</div>
     ${mine?`<div class="btns">${[0.5,1].map(p=>`<button class="btn sm ghost" data-act="undel" data-arg="${c.id}|${p}">Unstake ${p*100}%</button>`).join('')}</div>`:''}
     <div class="btns">${g && S.guildId!==g.id && !S.guildId?`<button class="btn sm ghost" data-act="joinGuild" data-arg="${g.id}">Join ${esc(g.name)}</button>`:''}<button class="btn sm ghost" data-act="visit" data-arg="${c.id}">👀 Visit server room</button><button class="btn sm ghost" data-act="worldFocus" data-arg="${c.id}">Show on globe</button><button class="btn sm ghost" data-act="sel" data-arg="">Close</button></div>
-    <div class="note" style="margin-top:6px">Staked coins earn while this company is online, minus their commission. If they get slashed, you lose 3% of your stake with them. Unstaking takes ${UNBOND_BLOCKS} blocks.</div>
+    <div class="note" style="margin-top:6px">Staked coins earn while this company is online, minus their commission. If they get slashed, you lose 3% of your stake with them. Unstaked coins come back to your coins after ${UNBOND_BLOCKS} blocks.</div>
   </div>`;
 }
 function guildCard(g){
