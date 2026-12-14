@@ -59,7 +59,7 @@ export function computeWeek(o: {
 }
 
 // achievements earned, judged only from numbers the server checked itself (saves.v_era, v_outages, v_proposed; see 012)
-export function earnedAchievements(v: { era: number; outages: number; proposed: number }, extra: { streak: number; realValidators: number }) {
+export function earnedAchievements(v: { era: number; outages: number; proposed: number }, extra: { streak: number; realValidators: number; referrals?: number }) {
   const got: string[] = [];
   if (v.era >= 1) got.push('rack_room');
   if (v.era >= 2) got.push('data_hall');
@@ -68,8 +68,12 @@ export function earnedAchievements(v: { era: number; outages: number; proposed: 
   if (v.proposed >= 500) got.push('blocks_500');
   if (extra.streak >= 7) got.push('streak_7');
   if (extra.realValidators >= 1) got.push('real_node');
+  if ((extra.referrals || 0) >= 3) got.push('recruit_3');
+  if ((extra.referrals || 0) >= 10) got.push('recruit_10');
   return got;
 }
+// weekly free-leaderboard multiplier from qualified referrals: +5% each, max +50% (same as public.ref_boost)
+export const refBoost = (qualified: number) => 1 + Math.min(10, Math.max(0, qualified || 0)) * 0.05;
 // longest run of consecutive days ending today or yesterday
 export function streak(days: string[], today: string) {
   const set = new Set(days); const d = new Date(today + 'T00:00:00Z');

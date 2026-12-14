@@ -653,6 +653,8 @@ const actions = {
       log(`🛡️ You founded ${name}! Real players can now find it and join.`, 'good'); globe.refresh(); render(true); return; }
     if (!spend(GUILD_FOUND_COST)) return; NET.foundGuild(name); log(`🛡️ You founded ${name}! Companies will start joining.`, 'good'); globe.refresh(); },
   authWallet(id){ signInWallet(id); }, authGuest(){ authDo('guest'); },
+  async refCopy(){ const u = refLink(); if (!u) return; try { await navigator.clipboard.writeText(u); log('🔗 Invite link copied.', 'good'); } catch(e){ prompt('Copy your invite link:', u); } },
+  async refShare(){ const u = refLink(); if (!u) return; try { await navigator.share({ title:'Validator Tycoon', text:`Run a PulseChain validator company with me in Validator Tycoon. Join my guild:`, url:u }); } catch(e){} },
   async copyGameLink(){ const u = location.origin + location.pathname;
     try { await navigator.clipboard.writeText(u); authMsg('✓ Link copied. Paste it into your wallet app\'s Browser tab.'); }
     catch(e){ prompt('Copy this link, then paste it into your wallet app\'s browser:', u); } },
@@ -1121,7 +1123,7 @@ async function afterSignIn(){
     clearInterval(online.timer); online.timer = setInterval(() => cloudSync(), CLOUD.syncEvery);
     online.carry = null;
     log(`☁️ Online as ${online.user.is_anonymous ? 'guest' : shortAddr(walletOfUser(online.user)) || 'player'}.`, 'good');
-    realLoad(true); gplsLoad(true);
+    realLoad(true); gplsLoad(true); refClaim().then(() => refLoad(true));
   } catch (e) { online.status = 'error'; online.err = e.message || String(e); log('☁️ Could not reach the game server. Playing offline for now.', 'warn'); }
   render(true);
 }
@@ -1739,10 +1741,11 @@ function earnSection(){
   const paid = new Set((me.achievements_paid || []).map(a => a.ach_id));
   const ageOk = (el.account_days || 0) >= (F.min_account_days || 7), daysOk = (el.week_days || 0) >= (F.min_active_days || 3), staker = !!el.staker;
   const progress = { rack_room:[S.era, 1], data_hall:[S.era, 2], campus:[S.era, 3], outages_100:[S.stats.outagesSurvived, 100], blocks_500:[S.stats.proposed, 500],
-    streak_7:[el.streak || 0, 7], real_node:[realHealthy().length, 1] };
+    streak_7:[el.streak || 0, 7], real_node:[realHealthy().length, 1],
+    recruit_3:[refs.info ? refs.info.qualified : 0, 3], recruit_10:[refs.info ? refs.info.qualified : 0, 10] };
   const achRows = (F.achievements || []).map(a => { const [have, need] = progress[a.id] || [0, 1], done = have >= need;
     return `<div class="row"><div><div class="name">${paid.has(a.id) ? '✅' : done ? '⏳' : '⭐'} ${esc(a.name)}</div><div class="desc">${paid.has(a.id) ? 'Paid' : done ? 'Earned: paid in Monday\'s rewards' : /^(rack_room|data_hall|campus)$/.test(a.id) ? 'Not built yet' : a.id === 'real_node' ? 'Link one in Real validators' : `${fmt(Math.min(have, need))} / ${fmt(need)}`}</div></div><span class="mono">${fmt(a.gpls)} GPLS</span></div>`; }).join('');
-  const fb = (F.board || []).slice(0, 5).map(r => `<div class="lb ${r.company_name === S.company ? 'me' : ''}"><span>#${r.rank} ${esc(r.company_name)}</span><span class="mono">+${fmt(+r.growth)}</span></div>`).join('');
+  const fb = (F.board || []).slice(0, 5).map(r => `<div class="lb ${r.company_name === S.company ? 'me' : ''}"><span>#${r.rank} ${esc(r.company_name)}${+r.boost > 1 ? ` <span class="tag good" title="Referral boost">🤝 +${Math.round((+r.boost - 1) * 100)}%</span>` : ''}</span><span class="mono">+${fmt(+r.growth)}</span></div>`).join('');
   const pays = (me.payouts || []).map(p => { const done = ranked.claimed[p.season], wait = p.claim_from && new Date(p.claim_from).getTime() > Date.now();
     return `<div class="row"><div><div class="name">Week ${p.season} · ${fmtGpls(BigInt(p.amount_units))} GPLS</div><div class="desc">${esc(payoutParts(p.parts || {}))}</div></div>${done ? '<span class="tag good">CLAIMED</span>'
       : !p.published ? '<span class="tag">PUBLISHING</span>' : wait ? `<span class="tag">IN ${esc(timeLeft(p.claim_from))}</span>` : `<button class="btn sm" data-act="rankedClaim" data-arg="${p.season}" ${ranked.busy ? 'disabled' : ''}>Claim</button>`}</div>`; }).join('');
@@ -1980,7 +1983,7 @@ function tabCompany(){
   const gl = NET.guilds().slice().sort((a,b)=>guildTotal(b)-guildTotal(a)).slice(0,8).map((g,i)=>`<div class="lb ${S.guildId===g.id?'me':''}"><span>#${i+1} <span style="color:#${g.color.toString(16).padStart(6,'0')}">●</span> ${esc(g.name)}</span><span class="mono">${guildVals(g)} val · ${fmt(guildTotal(g))}</span></div>`).join('');
   const g = forkGain();
   return `${accountSection()}${gplsSection()}${mainnetSection()}<div class="sec"><h3>Company name</h3><div style="display:flex;gap:8px;align-items:center"><input type="text" maxlength="28" id="coname" value="${esc(ui.nameDraft ?? S.company)}" data-input="name" style="flex:1;min-width:0" aria-label="Company name"><button class="btn sm" data-act="saveName">Save</button></div><div class="desc" id="name_msg" style="margin-top:6px;color:${ui.nameMsg && ui.nameMsg.ok ? 'var(--good)' : 'var(--bad)'}">${ui.nameMsg && Date.now() < ui.nameMsg.until ? esc(ui.nameMsg.t) : ''}</div></div>
-  ${rankedSection()}${earnSection()}${ceoSection()}
+  ${rankedSection()}${earnSection()}${inviteSection()}${ceoSection()}
   <div class="sec"><h3>Practice season ${S.season} leaderboard · ends in ${S.seasonEnd - S.block} blocks</h3><div class="card">${lb}</div><div class="note">You're #${myRank+1} of ${full.length}. Ranked by net worth. ${online.user ? 'Everyone here is a real player.' : 'Other companies are computer-run. Sign in to compete with real players.'}</div></div>
   <div class="sec"><h3>Guild leaderboard</h3><div class="card">${gl}</div></div>
   <div class="sec"><h3>Hard Fork</h3><div class="card">
@@ -3263,6 +3266,43 @@ function ensureWorld(){
     const ci = cityOf(c.city); if (ci && (Math.abs(c.lat - ci[2]) > 1 || Math.abs(c.lon - ci[3]) > 1)){ c.cc = ci[1]; c.lat = ci[2] + rand(-0.6,0.6); c.lon = ci[3] + rand(-0.6,0.6); }
   });
   S.world.guilds.forEach((g, i) => { const m = /^g(\d+)$/.exec(g.id); if (m && GUILD_DEFS[+m[1]]) g.name = GUILD_DEFS[+m[1]][0]; });
+}
+// invite links: validatortycoon.xyz/?ref=CODE (landing page) or /play?ref=CODE. The code is kept until a signed-in account uses it.
+(function(){ try { const r = new URLSearchParams(location.search).get('ref'); if (r && /^[0-9A-Za-z]{4,12}$/.test(r)) localStorage.setItem('vt_ref', r.toUpperCase()); } catch(e){} })();
+const refs = { info:null, at:0, busy:false };
+async function refClaim(){
+  let code = null; try { code = localStorage.getItem('vt_ref'); } catch(e){}
+  if (!code || !online.sb || !online.user) return;
+  try {
+    const r = await withTimeout(online.sb.rpc('claim_referral', { p_code: code }), 15000); if (r.error) return;
+    const d = r.data || {};
+    if (d.ok){ log(`🤝 You joined through ${d.inviter || 'a friend'}'s invite.${d.guild ? ` You're now in their guild ${d.guild}.` : ''}`, 'good'); cloudSync(true); }
+    // a guest keeps the code so their wallet account can use it too; a wallet account is done either way
+    if (!online.user.is_anonymous || (!d.ok && d.reason !== 'already referred')) localStorage.removeItem('vt_ref');
+  } catch(e){}
+}
+async function refLoad(force = false){
+  if (!online.sb || !online.user || online.user.is_anonymous || refs.busy || (!force && Date.now() - refs.at < 60_000)) return;
+  refs.busy = true;
+  try { const r = await withTimeout(online.sb.rpc('my_referral'), 15000); if (!r.error && r.data && r.data.ok){ refs.info = r.data; refs.at = Date.now(); } } catch(e){}
+  refs.busy = false; render(true);
+}
+const refLink = () => refs.info && refs.info.code ? `${location.origin}/?ref=${refs.info.code}` : '';
+function inviteSection(){
+  if (!online.sb || !online.user) return '';
+  if (online.user.is_anonymous) return `<div class="sec"><h3>🤝 Invite friends</h3><div class="card"><div class="desc">Sign in with a wallet to get your own invite link. Friends who join through it go straight into your guild and boost your weekly prize score.</div></div></div>`;
+  refLoad();
+  const R = refs.info; if (!R) return `<div class="sec"><h3>🤝 Invite friends</h3><div class="card"><div class="desc">Loading your invite link…</div></div></div>`;
+  const friends = (R.friends || []).slice(0, 8).map(f => `<div class="lb"><span>${f.qualified ? '✅' : '⏳'} ${esc(f.name)}</span><span class="mono">${fmt(+f.earned)}</span></div>`).join('');
+  return `<div class="sec"><h3>🤝 Invite friends</h3><div class="card" style="border-color:rgba(43,212,255,.45)">
+    <div class="desc">Share your link. New players who join through it go straight into ${S.guildId && guild(S.guildId) ? `your guild <b>${esc(guild(S.guildId).name)}</b>` : 'your guild (found or join one first)'}.</div>
+    <div style="display:flex;gap:6px;margin:8px 0"><input type="text" readonly value="${esc(refLink())}" style="flex:1;min-width:0" aria-label="Your invite link"><button class="btn sm" data-act="refCopy">Copy</button>${navigator.share ? '<button class="btn sm ghost" data-act="refShare">Share</button>' : ''}</div>
+    <div class="kv"><span>Joined through you</span><span>${R.joined}</span></div>
+    <div class="kv"><span>Qualified</span><span>${R.qualified}</span></div>
+    <div class="kv"><span>Weekly prize boost</span><span>+${Math.round((R.boost || 0) * 100)}%${R.qualified >= 10 ? ' (max)' : ''}</span></div>
+    ${friends ? `<div class="desc" style="margin:8px 0 2px;font-weight:600">Your recruits</div>${friends}` : ''}
+    <div class="note" style="margin-top:6px">A friend qualifies once they sign in with a wallet, earn 5M coins and play on 2 different days. Each one adds +5% to your weekly free-prize score (up to +50%). 3 and 10 qualified friends are achievements paid in GPLS. Invites only work for brand-new players.</div>
+  </div></div>`;
 }
 function boot(){
   const loaded = load();

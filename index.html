@@ -753,5 +753,15 @@ sb('leaderboard?select=rank,company_name,net_worth&order=net_worth.desc&limit=10
   const sync = () => { b.hidden = !VTInstall.can(); }; sync(); document.addEventListener('vt-install-change', sync);
   b.addEventListener('click', () => VTInstall.run()); })();
 </script>
+<script>
+// invite links (validatortycoon.xyz/?ref=CODE): keep the code for the game, and carry it on the Play links
+(function(){ try { var r = new URLSearchParams(location.search).get('ref');
+  if (!r || !/^[0-9A-Za-z]{4,12}$/.test(r)) return; r = r.toUpperCase(); localStorage.setItem('vt_ref', r);
+  document.querySelectorAll('a[href="play"], a[href^="/play"]').forEach(function(a){ a.href = '/play?ref=' + encodeURIComponent(r); });
+  var b = document.createElement('div'); b.textContent = '🤝 You were invited! Start a company and you\'ll join your friend\'s guild.';
+  b.style.cssText = 'position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:#12142a;border:1px solid rgba(43,212,255,.6);color:#e8ecff;padding:10px 14px;border-radius:10px;font:14px system-ui,sans-serif;z-index:50;max-width:92vw;text-align:center';
+  document.body.appendChild(b); setTimeout(function(){ b.remove(); }, 9000);
+} catch(e){} })();
+</script>
 </body>
 </html>

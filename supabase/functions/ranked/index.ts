@@ -10,7 +10,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { keccak_256 } from 'npm:@noble/hashes@1.4.0/sha3';
 import { Wallet, JsonRpcProvider, Contract } from 'npm:ethers@6.13.4';
 import { build } from './merkle.ts';
-import { computeWeek, earnedAchievements, streak, E18 } from './weekly.ts';
+import { computeWeek, earnedAchievements, streak, refBoost, E18 } from './weekly.ts';
 
 const RPCS = ['https://rpc.pulsechain.com', 'https://pulsechain-rpc.publicnode.com'];
 const BEACONS = ['https://pulsechain-beacon-api.publicnode.com', 'https://rpc-pulsechain.g4mm4.io/beacon-api'];
@@ -233,6 +233,9 @@ async function closeWeek(db: any, cfg: any, season: number, current: number) {
     db.from('ranked_entries').select('player_id, wallet, league, start_earned').eq('season', season),
   ]);
   const P = new Map<string, any>((players || []).map((p: any) => [p.id, p]));
+  // qualified referrals (wallet sign-in, 5M server-checked coins, 2 days played): boost the free leaderboard and unlock recruit achievements
+  const { data: refRows } = await db.rpc('ref_counts');
+  const refs = new Map<string, number>((refRows || []).map((r: any) => [r.player_id, +r.qualified || 0]));
   const dayMap = new Map<string, string[]>();
   for (const d of days || []) { if (!dayMap.has(d.player_id)) dayMap.set(d.player_id, []); dayMap.get(d.player_id)!.push(String(d.day).slice(0, 10)); }
   const startDay = win.starts.slice(0, 10), endDay = win.ends.slice(0, 10), lastDay = new Date(new Date(win.ends).getTime() - DAY).toISOString().slice(0, 10);
@@ -274,7 +277,7 @@ async function closeWeek(db: any, cfg: any, season: number, current: number) {
     if (!eligible(s.player_id)) continue;
     const w = walletOfPlayer.get(s.player_id)!;
     const got = earnedAchievements({ era: +s.v_era || 0, outages: +s.v_outages || 0, proposed: +s.v_proposed || 0 },
-      { streak: streakUpTo(dayMap.get(s.player_id) || [], lastDay), realValidators: good.get(s.player_id) || 0 });
+      { streak: streakUpTo(dayMap.get(s.player_id) || [], lastDay), realValidators: good.get(s.player_id) || 0, referrals: refs.get(s.player_id) || 0 });
     const fresh2 = got.filter(id => achCfg[id] && !paidKey.has(s.player_id + '|' + id) && !paidKey.has(w + '|' + id));
     if (!fresh2.length || !(await txsOk(s.player_id))) continue;
     for (const id of fresh2) { achievements.push({ player_id: s.player_id, wallet: w, id, name: achCfg[id].name, coins: +achCfg[id].coins }); paidKey.add(w + '|' + id); }
@@ -284,7 +287,7 @@ async function closeWeek(db: any, cfg: any, season: number, current: number) {
   const free: any[] = [];
   for (const s of snaps || []) {
     if (!eligible(s.player_id)) continue;
-    const growth = +(P.get(s.player_id)?.earned_total ?? 0) - +s.earned;
+    const growth = (+(P.get(s.player_id)?.earned_total ?? 0) - +s.earned) * refBoost(refs.get(s.player_id) || 0);
     if (!(growth > 0) || !(await txsOk(s.player_id))) continue;
     free.push({ player_id: s.player_id, wallet: walletOfPlayer.get(s.player_id)!, growth });
   }
