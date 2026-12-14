@@ -1165,7 +1165,8 @@ async function cloudSync(force = false){
     online.realCos = (cos.data || []).filter(p => p.id !== me).map(p => { const c = CITIES.find(x => x[0] === p.city);
       return { id:'p_' + p.id, uid:p.id, real:true, name:p.company_name, city:p.city, cc:c ? c[1] : 'UN', lat:+p.lat + 0.3, lon:+p.lon - 0.3,
         nw:+p.net_worth || 0, rep:+p.reputation || 50, comm:+p.commission || 0.1, guild:p.guild_id ? 'rg_' + p.guild_id : null,
-        down:p.online ? 0 : Infinity, slashed:p.recently_slashed ? S.block + 10 : 0, vals:p.validators || 0 }; });
+        down:p.online ? 0 : Infinity, slashed:p.recently_slashed ? S.block + 10 : 0, vals:p.validators || 0,
+        farms:(Array.isArray(p.farms) ? p.farms : []).slice(0, 5).map(f => ({ city:String(f.city || ''), tier:Math.max(0, Math.min(2, +f.tier || 0)) })) }; });
     online.realGuilds = (gps.data || []).map(g => ({ id:'rg_' + g.id, uuid:g.id, real:true, name:g.name, color:g.color, fee:+g.fee,
       founder:g.owner_id === me ? 'me' : 'p_' + g.owner_id, pooled:+g.pooled || 0, members:+g.members || 0 }));
     online.realDeleg = (toMe.data || []).reduce((a, r) => a + (+r.amount || 0), 0);
@@ -2002,6 +2003,7 @@ function companyCard(c){
     <div class="row"><div class="name">${c.real?'👤 ':''}${esc(c.name)}</div>${coOnline(c)?(S.block<c.slashed?'<span class="tag bad">SLASHED</span>':'<span class="tag good">ONLINE</span>'):'<span class="tag bad">OFFLINE</span>'}</div>
     <div class="desc">${esc(c.city)} ${FLAGS(c.cc)}${g?` · Guild: <b>${esc(g.name)}</b>`:''}</div>
     <div class="kv"><span>Validators</span><span>${coVals(c)}</span></div>
+    ${c.farms && c.farms.length ? `<div class="kv"><span>Server farms</span><span style="text-align:right">${c.farms.map(f => esc(f.city)).join(', ')}</span></div>` : ''}
     <div class="kv"><span>Reputation</span><span>${c.rep.toFixed(0)} / 100</span></div>
     <div class="kv"><span>Commission</span><span>${(c.comm*100).toFixed(0)}%</span></div>
     <div class="kv"><span>You earn per 1M staked</span><span>${fmt(per1m)}/block</span></div>
@@ -3065,7 +3067,7 @@ const globe = (() => {
   // tapping a company on the globe shows its card with Visit / Stake buttons right there
   function showCard(id){ const el = document.getElementById('wcard'); if (!el) return; const c = id && company(id);
     if (!c){ el.classList.remove('on'); return; }
-    el.innerHTML = `<b>${c.real?'👤 ':''}${esc(c.name)}</b><br>${esc(c.city || '')} ${FLAGS(c.cc)} · ${coVals(c)} validators · ${(c.comm*100).toFixed(0)}% commission
+    el.innerHTML = `<b>${c.real?'👤 ':''}${esc(c.name)}</b><br>${esc(c.city || '')} ${FLAGS(c.cc)} · ${coVals(c)} validators · ${(c.comm*100).toFixed(0)}% commission${c.farms && c.farms.length ? `<br>🛰️ Farms: ${c.farms.map(f => esc(f.city)).join(', ')}` : ''}
       <div class="btns"><button class="btn sm" data-act="visit" data-arg="${c.id}">👀 Visit server room</button><button class="btn sm ghost" data-act="globeDetails" data-arg="${c.id}">Stake / details</button><button class="btn sm ghost" data-act="globeCardClose">✕</button></div>`;
     el.classList.add('on'); }
   const v3 = (lat, lon, r = 1) => { const p = (90 - lat)*Math.PI/180, t = (lon + 180)*Math.PI/180; return new THREE.Vector3(-Math.sin(p)*Math.cos(t)*r, Math.cos(p)*r, Math.sin(p)*Math.sin(t)*r); };
@@ -3100,7 +3102,7 @@ const globe = (() => {
       const h = ray.intersectObjects([...pins.values()].map(p => p.hit), false); return h.length ? h[0].object.userData.id : null; };
     canvas.addEventListener('pointerdown', e => { down = { x:e.clientX, y:e.clientY }; controls.autoRotate = false; });
     canvas.addEventListener('pointerup', e => {
-      if (down && Math.hypot(e.clientX-down.x, e.clientY-down.y) < 6){ const id = hitAt(e); if (id && (id === 'me' || id.startsWith('farm'))){ tab = 'build'; render(true); } else if (id){ ui.sel = id; tab = 'network'; pbody.scrollTop = 0; render(true); refresh(); showCard(id); } else showCard(null); }
+      if (down && Math.hypot(e.clientX-down.x, e.clientY-down.y) < 6){ const id = hitAt(e); if (id && id.startsWith('cf:')){ const cid = id.split(':')[1]; ui.sel = cid; tab = 'network'; pbody.scrollTop = 0; render(true); refresh(); showCard(cid); } else if (id && (id === 'me' || id.startsWith('farm'))){ tab = 'build'; render(true); } else if (id){ ui.sel = id; tab = 'network'; pbody.scrollTop = 0; render(true); refresh(); showCard(id); } else showCard(null); }
       down = null;
     });
     canvas.addEventListener('pointermove', e => {
@@ -3109,6 +3111,9 @@ const globe = (() => {
       canvas.style.cursor = 'pointer';
       if (id.startsWith('farm')){ const f = S.farms[+id.slice(4)]; if (f){ t.innerHTML = `<b>Your ${FARM_TIERS[f.tier].name}</b><br>${esc(f.city)} · ${FARM_TIERS[f.tier].slots} slots<br>${farmUp(f)?'<span style="color:#3cf29a">online</span>':'<span style="color:#ff5468">down</span>'}`;
         const r = canvas.getBoundingClientRect(); t.style.left = (e.clientX - r.left + 14) + 'px'; t.style.top = (e.clientY - r.top + 10) + 'px'; t.style.display = 'block'; } return; }
+      if (id.startsWith('cf:')){ const [, cid, fi] = id.split(':'), oc = company(cid), f = oc && oc.farms && oc.farms[+fi];
+        if (f){ t.innerHTML = `<b>${esc(oc.name)}'s ${FARM_TIERS[f.tier].name}</b><br>${esc(f.city)} · ${FARM_TIERS[f.tier].slots} slots<br>HQ: ${esc(oc.city)}`;
+          const r = canvas.getBoundingClientRect(); t.style.left = (e.clientX - r.left + 14) + 'px'; t.style.top = (e.clientY - r.top + 10) + 'px'; t.style.display = 'block'; } return; }
       const c = id === 'me' ? null : company(id);
       t.innerHTML = c ? `<b>${c.real?'👤 ':''}${esc(c.name)}</b>${c.real?' <span style="color:#3cf29a">real player</span>':''}<br>${esc(c.city)} ${FLAGS(c.cc)} · ${coVals(c)} validators<br>${coOnline(c)?'<span style="color:#3cf29a">online</span>':'<span style="color:#ff5468">offline</span>'} · ${(c.comm*100).toFixed(0)}% commission${c.guild?'<br>Guild: '+esc(guild(c.guild)?.name||''):''}`
         : `<b>${esc(S.company)} (you)</b><br>${esc(S.city)} · ${rt.k} validators`;
@@ -3163,6 +3168,17 @@ const globe = (() => {
       p.spike.scale.y = h; p.head.position.y = h; p.hit.position.y = h;
       p.head.material.color.setHex(farmUp(f) ? 0xff3cac : 0x552233); live.add(id);
     });
+    // other companies' server farms: small pins in the company's colour, joined to their HQ
+    const coFarms = [];
+    NET.companies().forEach(c => { if (!c.farms || !c.city || !isFinite(c.lat)) return;
+      const col = realOp(c) ? 0xffd166 : c.guild ? (guild(c.guild)?.color ?? 0x9aa4ff) : c.real ? 0xffffff : 0x9aa4ff;
+      c.farms.forEach((f, i) => { const ci = CITIES.find(x => x[0] === f.city); if (!ci) return; const id = 'cf:' + c.id + ':' + i;
+        let p = pins.get(id); const h = 0.025 + f.tier * 0.03;
+        if (p && p.city !== f.city){ pinGroup.remove(p.g); pins.delete(id); p = null; }
+        if (!p){ p = makePin(id, ci[2] - 0.5, ci[3] + 0.6, col, h, false); p.city = f.city; p.head.scale.setScalar(0.7); pins.set(id, p); }
+        p.spike.scale.y = h; p.head.position.y = h; p.hit.position.y = h;
+        p.head.material.color.setHex(!coOnline(c) ? 0x552233 : col); live.add(id);
+        coFarms.push({ c, ci, col }); }); });
     for (const [id, p] of pins) if (!live.has(id)){ pinGroup.remove(p.g); pins.delete(id); }
     // guild arcs: your guild, or the selected company's guild
     while (arcGroup.children.length){ const a = arcGroup.children.pop(); a.geometry.dispose(); }
@@ -3181,6 +3197,11 @@ const globe = (() => {
       if (hq) S.farms.forEach(f => { const ci = CITIES.find(c => c[0] === f.city); if (!ci) return;
         const a = v3(hq[2], hq[3], 1.005), b = v3(ci[2] + 0.4, ci[3] + 0.4, 1.005), mid = a.clone().add(b).normalize().multiplyScalar(1 + a.distanceTo(b)*0.4);
         const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints(new THREE.QuadraticBezierCurve3(a, mid, b).getPoints(40)), new THREE.LineDashedMaterial({ color:0xff3cac, dashSize:0.03, gapSize:0.02 })); ln.computeLineDistances(); arcGroup.add(ln); }); }
+    // farm links: faint for everyone, bright for the company you selected
+    coFarms.forEach(({ c, ci, col }) => { const sel = ui.sel === c.id;
+      const a = v3(c.lat, c.lon, 1.005), b = v3(ci[2] - 0.5, ci[3] + 0.6, 1.005), mid = a.clone().add(b).normalize().multiplyScalar(1 + a.distanceTo(b)*0.4);
+      const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints(new THREE.QuadraticBezierCurve3(a, mid, b).getPoints(40)),
+        new THREE.LineDashedMaterial({ color:col, dashSize:0.03, gapSize:0.02, transparent:true, opacity:sel ? 0.95 : 0.22 })); ln.computeLineDistances(); arcGroup.add(ln); });
     const n = NET.companies(), countries = new Set(n.map(c => c.cc)); if (S.city) countries.add(CITIES.find(c=>c[0]===S.city)?.[1]);
     const st = document.getElementById('wstats');
     if (st) st.textContent = `${n.length + (S.city?1:0)} companies · ${n.reduce((a,c)=>a+coVals(c),0) + rt.k} validators · ${countries.size} countries${g ? ' · showing ' + g.name : ''}`;
