@@ -847,7 +847,9 @@ const guildMembers = g => NET.companies().filter(c => c.guild === g.id);
 const guildNpcStake = g => guildMembers(g).reduce((a,c) => a + c.nw*0.08, 0);
 const myGuildStakeIn = g => (S.guildId === g.id ? S.guildStake : 0);
 const guildTotal = g => g.real ? Math.max(0, g.pooled - (S.guildId === g.id ? online.myPoolServer : 0)) + myGuildStakeIn(g) : guildNpcStake(g) + myGuildStakeIn(g);
-const guildVals = g => Math.floor(guildTotal(g)/VSTAKE);
+// a real guild's validators only run once it has at least 2 members (a guild is a team, not a free extra room)
+const guildRunning = g => !g.real || (+g.members || 0) >= 2;
+const guildVals = g => guildRunning(g) ? Math.floor(guildTotal(g)/VSTAKE) : 0;
 function guildUptime(g){
   const m = guildMembers(g); let on = m.filter(coOnline).length, n = m.length;
   if (S.guildId === g.id){ n++; if (rt.powered && rt.netOk) on++; }
@@ -1127,6 +1129,14 @@ async function cloudPush(){
   if (!online.user) return false;
   const r = await withTimeout(online.sb.rpc('submit_save', { p_state: S }), 15000);
   if (r.error) throw r.error;
+  if (r.data && r.data.ok === false && r.data.reason === 'stale'){
+    // another tab or device is further ahead with this company: switch to the newer save instead of fighting it
+    const { data } = await withTimeout(online.sb.from('saves').select('state').eq('player_id', uid()).maybeSingle(), 15000);
+    if (data && data.state){ S = Object.assign(freshState(), data.state, { owner:uid() }); S.nodes.forEach(n => { n.assigned = false; if (n.status === 'repairing') n.status = 'broken'; });
+      ensureWorld(); selected = -1; scene3.full(); save(); render(true);
+      log('☁️ Your company is further ahead in another tab or device. Loaded that newer save. Play in one place at a time.', 'warn'); }
+    return true;
+  }
   if (r.data && r.data.ok === false && !online.warned){ online.warned = true; log('☁️ The server refused a save (progress looked too fast). It will retry.', 'warn'); }
   return true;
 }
@@ -2011,6 +2021,7 @@ function guildCard(g){
     <div class="desc">Founded by ${founder} · ${m.length + 1} members</div>
     <div class="kv"><span>Pooled stake</span><span>${fmt(tot)}</span></div>
     <div class="kv"><span>Guild validators</span><span>${vals}</span></div>
+    ${guildRunning(g) ? '' : `<div class="note" style="color:var(--warn,#ffb020)">⏸ Guild validators start once a second company joins. Pooled coins are safe and count as soon as it does.</div>`}
     <div class="kv"><span>Members online</span><span>${(up*100).toFixed(0)}%</span></div>
     <div class="kv"><span>Your contribution</span><span>${fmt(S.guildStake)} (${(share*100).toFixed(2)}%)</span></div>
     <div class="kv"><span>Your guild earnings</span><span>${fmt(mine*forkMult())}/block</span></div>
