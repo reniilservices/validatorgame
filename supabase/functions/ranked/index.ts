@@ -280,7 +280,14 @@ async function closeWeek(db: any, cfg: any, season: number, current: number) {
     for (const id of fresh2) { achievements.push({ player_id: s.player_id, wallet: w, id, name: achCfg[id].name, coins: +achCfg[id].coins }); paidKey.add(w + '|' + id); }
   }
   // free weekly leaderboard: server-counted earnings since the week's snapshot
-  const free = (snaps || []).filter((s: any) => eligible(s.player_id)).map((s: any) => ({ player_id: s.player_id, wallet: walletOfPlayer.get(s.player_id)!, growth: +(P.get(s.player_id)?.earned_total ?? 0) - +s.earned }));
+  // non-stakers also need a wallet with some PulseChain history, the same rule as achievements (stops throwaway wallets)
+  const free: any[] = [];
+  for (const s of snaps || []) {
+    if (!eligible(s.player_id)) continue;
+    const growth = +(P.get(s.player_id)?.earned_total ?? 0) - +s.earned;
+    if (!(growth > 0) || !(await txsOk(s.player_id))) continue;
+    free.push({ player_id: s.player_id, wallet: walletOfPlayer.get(s.player_id)!, growth });
+  }
   // ranked: each league's entry fees, by server-counted earnings since entry
   const pots = await Promise.all(LG.map((_: any, i: number) => call(cfg.ranked_pool, SEL.leagueEntries + pad(season) + pad(i))));
   const leagues = LG.map((_: any, i: number) => ({ league: i, pool: pots[i], rows: (ents || []).filter((e: any) => +e.league === i)

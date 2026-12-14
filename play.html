@@ -1256,7 +1256,10 @@ const realHealthy = () => realActive().filter(v => v.healthy && !v.slashed);
 function coopLive(){ return real.projects.some(p => p.live_validators > 0 && (p.operator_id === uid() || real.pledges.some(x => x.project_id === p.id && x.player_id === uid()))); }
 function backedPls(){
   const own = realActive().reduce((a, v) => a + gweiToPls(v.effective_gwei), 0);
-  const coop = real.pledges.filter(x => x.player_id === uid() && real.projects.some(p => p.id === x.project_id && p.live_validators > 0)).reduce((a, x) => a + (+x.amount_pls || 0), 0);
+  // a pledge only counts up to what the project actually runs (32M PLS per live validator)
+  const coop = real.pledges.filter(x => x.player_id === uid()).reduce((a, x) => {
+    const p = real.projects.find(q => q.id === x.project_id); if (!p || !(p.live_validators > 0)) return a;
+    return a + Math.min(+x.amount_pls || 0, p.live_validators * 32e6); }, 0);
   return own + coop;
 }
 function backerTier(){ const b = backedPls(); let t = null; for (const x of BACKER_TIERS) if (b >= x[1]) t = x[0]; return t; }
