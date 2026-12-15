@@ -42,6 +42,19 @@
   .speed{display:flex;gap:3px;align-items:center;pointer-events:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:4px}
   .speed button{background:transparent;border:0;color:var(--dim);padding:6px 8px;border-radius:7px;font-family:var(--mono);font-size:12px}
   .speed button.on{background:rgba(255,255,255,.1);color:var(--text)}
+  .mbadge{position:absolute;top:0;right:0;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:#ff3b3b;color:#fff;font-size:10px;line-height:16px;font-weight:700;display:none}
+  .mbadge.on{display:block}
+  .msg{border:1px solid var(--line);border-radius:10px;padding:9px 10px;margin:6px 0;background:rgba(255,255,255,.03)}
+  .msg.new{border-color:rgba(43,212,255,.6)}
+  .msg.me{border-color:rgba(255,80,80,.6)}
+  .msg .mt{display:flex;justify-content:space-between;gap:8px;font-weight:600}
+  .msg .mt small{font-weight:400;color:var(--dim);white-space:nowrap}
+  .msg .mb{white-space:pre-line;color:var(--dim);margin-top:4px;font-size:13px}
+  .mtabs{display:flex;gap:4px;flex-wrap:wrap;margin:6px 0}
+  .mtabs button{background:transparent;border:1px solid var(--line);color:var(--dim);padding:5px 9px;border-radius:7px;font-size:12px}
+  .mtabs button.on{background:rgba(255,255,255,.14);color:var(--text)}
+  .mlist{max-height:55vh;overflow:auto}
+  .mform input,.mform textarea,.mform select{width:100%;margin:3px 0;box-sizing:border-box}
   .chain{display:flex;align-items:center;gap:6px}
   .dot{width:8px;height:8px;border-radius:50%;background:var(--dim);display:inline-block}
   .dot.live{background:var(--good);box-shadow:0 0 8px var(--good)}
@@ -143,6 +156,7 @@
   <div class="stat hide-m"><div class="k">Block</div><div class="v chain"><span class="dot" id="h-dot"></span><span id="h-block"></span></div></div>
   <div class="stat hide-m" title="Simulated in-game market. Not a real price."><div class="k">Sim market</div><div class="v" id="h-price"></div></div>
   <div class="speed"><button data-act="speed" data-arg="0" aria-label="Pause">❚❚</button><button data-act="speed" data-arg="1" aria-label="Play">▶</button></div>
+  <div class="speed"><button data-act="msgs" aria-label="Messages" title="Messages" style="color:var(--text);position:relative">🔔<span id="h-msg" class="mbadge"></span></button></div>
   <div class="speed"><button data-act="world" style="color:var(--text)">🌍 World</button></div>
 </div>
 <div id="events"></div>
@@ -637,6 +651,11 @@ const actions = {
     if (g.id === 'g_me'){ guildMembers(g).forEach(c => c.guild = null); W().guilds = W().guilds.filter(x => x.id !== 'g_me'); }
     NET.leaveGuild(); log(`You left ${g.name}. Your pooled coins are unbonding.`); globe.refresh(); },
   secSettle(id){ secChoose(id, 'settle'); },
+  msgs(){ ui.msgTab = ui.msgTab || 'all'; msgOpen(); msgLoad(true); },
+  msgTab(a){ ui.msgTab = a; msgOpen(); },
+  msgAdmin(){ ui.msgForm = !ui.msgForm; msgOpen(); },
+  msgPost(){ msgPost(); },
+  msgDel(id){ msgDel(id); },
   secLawyer(id){ secChoose(id, 'lawyer'); },
   secOpen(){ secModal(true); },
   async guildAdd(a){ const x = Math.floor(S.coins*(+a)); if (!S.guildId || x <= 0) return; const g = guild(S.guildId);
@@ -1186,7 +1205,7 @@ async function cloudSync(force = false){
     if (mem.data){ S.guildId = 'rg_' + mem.data.guild_id; S.guildStake = +mem.data.stake; online.myPoolServer = +mem.data.stake;
       online.myQual = !!mem.data.qualified; online.myCap = +mem.data.cap || 0; online.myEffServer = +mem.data.eff || 0; }
     else { if (isRealGuild(S.guildId)){ S.guildId = null; S.guildStake = 0; } online.myPoolServer = 0; online.myEffServer = 0; }
-    secShow();
+    secShow(); msgLoad();
     online.status = 'online'; online.err = '';
     realLoad(); gplsLoad();
     if (S.gplsPending && S.gplsPending.tx && !gpls.busy && isWalletUser()){ const p = S.gplsPending; gplsVerify(p.tx, p.id, 2); }
@@ -3372,11 +3391,81 @@ function secSection(){
   const rules = Object.entries(SEC_RULES).map(([k, r]) => `<div class="desc"><b>${k} ${esc(r[0])}:</b> ${esc(r[1])}</div>`).join('');
   return `<div class="sec"><h3>🏛️ SEC</h3>
     ${c ? `<div class="card" style="border-color:rgba(255,80,80,.6)"><div class="row"><div class="name">Open case: ${(c.rules || []).join(', ')}</div><span class="tag">${SEC_STATUS[c.status]}</span></div><div class="btns"><button class="btn sm" data-act="secOpen">View case</button></div></div>` : ''}
-    <div class="card"><div class="desc">The SEC checks every active company every 30 minutes against fixed rules and only opens a case when one is broken. Cases offer a choice: settle for 10% of assets, or pay a lawyer 5% and go to court (win: keep everything; lose: lose half). Verdicts come from a future PulseChain block hash, so nobody, not even the developers, can choose them.</div>${rules}
+    <div class="card"><div class="desc">The SEC checks every active company every 30 minutes against fixed rules and only opens a case when one is broken. Cases offer a choice: settle for 20% of assets, or pay a lawyer 5% and go to court (win: keep everything; lose: lose half). Verdicts come from a future PulseChain block hash, so nobody, not even the developers, can choose them.</div>${rules}
       <div class="note" style="margin-top:6px">One case at a time, and no new case within 7 days of the last one. R1 is only ever charged once.</div></div>
     ${dk.length ? `<div class="desc" style="margin:8px 0 2px;font-weight:600">Public docket</div>${dk.map(d => `<div class="lb"><span>${esc(d.company || '—')} · ${(d.rules || []).join(', ')}</span><span class="mono">${SEC_STATUS[d.status] || d.status}${d.court_block ? ` · ${blockLink(d.court_block)}` : ''}</span></div>`).join('')}` : ''}
   </div>`;
 }
+
+/* =========================================================
+   MESSAGE CENTER: announcements, events, seasons and personal notices (separate from the game log).
+   Only the admin wallet can post; the server checks it.
+   ========================================================= */
+const MSG_KINDS = { announcement:['📣','Announcement'], update:['🛠️','Update'], event:['⚡','Event'], season:['🏆','Season'], sec:['🏛️','SEC'] };
+const MSG_TABS = [['all','All'], ['me','For you'], ['announcement','News'], ['event','Events'], ['season','Seasons']];
+const msgSeen = () => { try { return +localStorage.getItem('vt_msg_seen') || 0; } catch(e){ return 0; } };
+async function msgLoad(force){
+  if (!online.sb || online.msgBusy || (!force && Date.now() - (online.msgAt || 0) < 60_000)) return;
+  online.msgBusy = true;
+  try {
+    const r = await online.sb.from('messages').select('id,kind,title,body,link,pinned,created_at,player_id').order('created_at', { ascending:false }).limit(60);
+    if (!r.error){ online.msgs = r.data || []; online.msgAt = Date.now(); }
+    if (online.user && !online.user.is_anonymous && online.adminFor !== online.user.id){
+      const a = await online.sb.rpc('is_admin'); if (!a.error){ online.isAdmin = !!a.data; online.adminFor = online.user.id; } }
+    if (online.user && online.user.is_anonymous) online.isAdmin = false;
+  } catch(e){}
+  online.msgBusy = false; msgBadge();
+  if (!ui.msgForm && $('#modal').classList.contains('on') && $('#mbox').querySelector('.mlist')) msgOpen();
+}
+function msgBadge(){
+  const el = document.getElementById('h-msg'); if (!el) return;
+  const n = (online.msgs || []).filter(m => m.id > msgSeen()).length;
+  el.textContent = n > 9 ? '9+' : n ? String(n) : ''; el.classList.toggle('on', n > 0);
+}
+const msgAgo = t => { const s = (Date.now() - new Date(t)) / 1000; return s < 3600 ? `${Math.max(1, Math.floor(s/60))}m ago` : s < 86400 ? `${Math.floor(s/3600)}h ago` : new Date(t).toLocaleDateString(); };
+function msgOpen(){
+  const seen = msgSeen(), all = online.msgs || [], tab = ui.msgTab || 'all';
+  const list = all.filter(m => tab === 'all' || (tab === 'me' ? !!m.player_id : tab === 'announcement' ? (m.kind === 'announcement' || m.kind === 'update') : m.kind === tab && !m.player_id))
+    .sort((a, b) => (b.pinned - a.pinned) || (new Date(b.created_at) - new Date(a.created_at)));
+  const item = m => { const k = MSG_KINDS[m.kind] || ['•', m.kind];
+    return `<div class="msg ${m.id > seen ? 'new' : ''} ${m.player_id ? 'me' : ''}"><div class="mt"><span>${m.pinned ? '📌 ' : ''}${k[0]} ${esc(m.title)}</span><small>${m.player_id ? 'For you · ' : ''}${esc(k[1])} · ${msgAgo(m.created_at)}</small></div>
+      ${m.body ? `<div class="mb">${esc(m.body)}</div>` : ''}
+      <div class="btns">${m.link ? `<a class="btn sm ghost" href="${esc(m.link)}" target="_blank" rel="noopener">Open link</a>` : ''}${m.kind === 'sec' && m.player_id && secOpenCase() ? '<button class="btn sm" data-act="secOpen">View case</button>' : ''}${online.isAdmin ? `<button class="btn sm danger" data-act="msgDel" data-arg="${m.id}">Remove</button>` : ''}</div></div>`; };
+  const cos = (online.realCos || []).slice().sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  const form = online.isAdmin && ui.msgForm ? `<div class="card mform"><div class="name">📣 Post a message</div>
+      <select id="mf-kind"><option value="announcement">Announcement</option><option value="update">Update</option><option value="event">Event</option><option value="season">Season</option></select>
+      <select id="mf-to"><option value="">To: everyone</option>${cos.map(c => `<option value="${esc(c.uid)}">To: ${esc(c.name)}</option>`).join('')}</select>
+      <input id="mf-title" type="text" maxlength="120" placeholder="Title">
+      <textarea id="mf-body" rows="4" maxlength="2000" placeholder="Message"></textarea>
+      <input id="mf-link" type="text" placeholder="Link (optional, https://…)">
+      <label class="desc"><input id="mf-pin" type="checkbox" style="width:auto"> Pin to the top</label>
+      <div class="btns"><button class="btn sm" data-act="msgPost">Post</button><button class="btn sm ghost" data-act="msgAdmin">Cancel</button></div></div>` : '';
+  showModal(`<h2>🔔 Messages</h2>
+    <div class="mtabs">${MSG_TABS.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-act="msgTab" data-arg="${k}">${l}</button>`).join('')}${online.isAdmin && !ui.msgForm ? '<button data-act="msgAdmin" style="color:var(--text)">📣 Post</button>' : ''}</div>
+    ${form}
+    <div class="mlist">${list.length ? list.map(item).join('') : `<div class="note">${online.sb ? 'No messages here yet.' : 'Messages need the online game.'}</div>`}</div>
+    <div class="btns"><button class="btn ghost" data-act="closeModal">Close</button></div>`);
+  const top = all.reduce((a, m) => Math.max(a, m.id), 0);
+  if (top > seen){ try { localStorage.setItem('vt_msg_seen', String(top)); } catch(e){} }
+  msgBadge();
+}
+async function msgPost(){
+  const v = id => (document.getElementById(id) || {}).value || '';
+  const title = v('mf-title').trim(); if (!title) return log('📣 Add a title first.', 'warn');
+  const args = { p_kind:v('mf-kind'), p_title:title, p_body:v('mf-body'), p_link:v('mf-link').trim() || null,
+    p_pinned:!!(document.getElementById('mf-pin') || {}).checked, p_to:v('mf-to') || null };
+  try { const r = await online.sb.rpc('admin_post', args);
+    if (r.error || (r.data && r.data.ok === false)) return log(`📣 Not posted: ${(r.error && r.error.message) || r.data.reason}`, 'bad');
+    ui.msgForm = false; log('📣 Message posted.', 'good'); await msgLoad(true); msgOpen();
+  } catch(e){ log(`📣 Not posted: ${e.message || e}`, 'bad'); }
+}
+async function msgDel(id){
+  try { const r = await online.sb.rpc('admin_delete', { p_id:+id });
+    if (r.error || (r.data && r.data.ok === false)) return log(`📣 Not removed: ${(r.error && r.error.message) || r.data.reason}`, 'bad');
+    online.msgs = (online.msgs || []).filter(m => m.id !== +id); msgOpen();
+  } catch(e){}
+}
+setTimeout(() => msgLoad(true), 4000); setInterval(() => msgLoad(), 60_000);
 function inviteSection(){
   if (!online.sb || !online.user) return '';
   if (online.user.is_anonymous) return `<div class="sec"><h3>🤝 Invite friends</h3><div class="card"><div class="desc">Sign in with a wallet to get your own invite link. Friends who join through it go straight into your guild and boost your weekly prize score.</div></div></div>`;
