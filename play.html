@@ -289,7 +289,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>'
 function freshState(keep = {}){
   return {
     v:1, company: keep.company || 'My Staking Co.',
-    coins:1_500_000, ownStake:0, deleg:0, whaleStake:0,
+    coins:1_500_000, ownStake:0, deleg:0, whaleStake:0, secPaid:keep.secPaid || 0,
     nodes:[{ type:0, status:'ok', hot:false, repairT:0 }],
     era:0, commission:0.10, rep:50, marketing:0, cooling:0, techs:0,
     ups:false, upsCharge:30, generator:false, solar:false, backup4g:false, satellite:false,
@@ -603,9 +603,9 @@ const actions = {
   whaleYes(){ if (!S.pendingWhale) return closeModal(); if (capacity()-totalStake() < 2*VSTAKE){ log('Not enough free validator slots for the whale.', 'bad'); delete S.pendingWhale; return closeModal(); } S.whaleStake = 2*VSTAKE; S.ev.whale = {until:S.block+150, down:0, total:0}; delete S.pendingWhale; log('🐋 Whale accepted! Keep downtime under 2% for 150 blocks.', 'warn'); closeModal(); },
   whaleNo(){ delete S.pendingWhale; closeModal(); log('You turned the whale down.'); },
   fork(){ showModal(`<h2>Hard Fork?</h2><p>Fork the network and start a new world. You lose your coins, stake, hardware and room.</p><p>You keep your badges and gain <b>${forkGain()}</b> fork point(s). Each point gives +25% to all rewards, forever. You'll have ${S.forkPoints+forkGain()} in total.</p><div class="btns"><button class="btn" data-act="forkYes">Fork it</button><button class="btn ghost" data-act="closeModal">Not yet</button></div>`); },
-  forkYes(){ const g = forkGain(); if (g<=0) return closeModal(); const keep = { company:S.company, ceo:S.ceo, ceoFree:S.ceoFree, gplsItems:S.gplsItems, gplsCredited:S.gplsCredited, boostUntil:S.boostUntil, decor:S.decor, decorOwned:S.decorOwned, city:S.city, world:S.world, guildId:(S.guildId==='g_me'?'g_me':null), forkPoints:S.forkPoints+g, forks:S.forks+1, badges:S.badges, season:S.season, lowGfx:S.lowGfx, seenHelp:true }; S = freshState(keep); ensureWorld(); S.badges.forked = true; closeModal(); selected=-1; scene3.full(); log(`🍴 Hard Fork complete. ${S.forkPoints} fork points: ×${forkMult().toFixed(2)} rewards.`, 'good'); save(); render(true); },
+  forkYes(){ const g = forkGain(); if (g<=0) return closeModal(); const keep = { company:S.company, ceo:S.ceo, ceoFree:S.ceoFree, gplsItems:S.gplsItems, gplsCredited:S.gplsCredited, boostUntil:S.boostUntil, decor:S.decor, decorOwned:S.decorOwned, city:S.city, world:S.world, guildId:(S.guildId==='g_me'?'g_me':null), forkPoints:S.forkPoints+g, forks:S.forks+1, secPaid:S.secPaid || 0, badges:S.badges, season:S.season, lowGfx:S.lowGfx, seenHelp:true }; S = freshState(keep); ensureWorld(); S.badges.forked = true; closeModal(); selected=-1; scene3.full(); log(`🍴 Hard Fork complete. ${S.forkPoints} fork points: ×${forkMult().toFixed(2)} rewards.`, 'good'); save(); render(true); },
   reset(){ showModal(`<h2>Reset everything?</h2><p>This wipes your save in this browser, including badges and fork points.</p><div class="btns"><button class="btn danger" data-act="resetYes">Wipe save</button><button class="btn ghost" data-act="closeModal">Cancel</button></div>`); },
-  resetYes(){ try{ localStorage.removeItem(SAVE_KEY);}catch(e){} S = freshState({seenHelp:true}); ensureWorld(); closeModal(); selected=-1; scene3.full(); render(true); },
+  resetYes(){ try{ localStorage.removeItem(SAVE_KEY);}catch(e){} S = freshState({seenHelp:true, secPaid:S.secPaid || 0}); ensureWorld(); closeModal(); selected=-1; scene3.full(); render(true); },
   world(){ if (!S.city){ tab = 'network'; log('🌍 Pick your city in the Network tab to appear on the map.', 'warn'); } globe.open(); },
   worldClose(){ globe.close(); },
   worldFocus(a){ globe.open(); globe.focus(a); globe.showCard(a); },
@@ -636,6 +636,9 @@ const actions = {
     if (S.guildStake > 0){ S.unbonding.push({ amount:S.guildStake, at:S.block+UNBOND_BLOCKS }); } S.guildStake = 0;
     if (g.id === 'g_me'){ guildMembers(g).forEach(c => c.guild = null); W().guilds = W().guilds.filter(x => x.id !== 'g_me'); }
     NET.leaveGuild(); log(`You left ${g.name}. Your pooled coins are unbonding.`); globe.refresh(); },
+  secSettle(id){ secChoose(id, 'settle'); },
+  secLawyer(id){ secChoose(id, 'lawyer'); },
+  secOpen(){ secModal(true); },
   async guildAdd(a){ const x = Math.floor(S.coins*(+a)); if (!S.guildId || x <= 0) return; const g = guild(S.guildId);
     if (g && g.real){ if (!await cloudCall('Adding to the pool', () => online.sb.rpc('guild_pool', { p_delta:x }))) return; S.coins -= x; log(`🛡️ Added ${fmt(x)} to the ${g.name} pool.`); render(true); return; }
     S.coins -= x; S.guildStake += x; log(`🛡️ Added ${fmt(x)} to the ${g.name} pool.`); },
@@ -849,9 +852,12 @@ const guildMembers = g => NET.companies().filter(c => c.guild === g.id);
 const guildNpcStake = g => guildMembers(g).reduce((a,c) => a + c.nw*0.08, 0);
 const myGuildStakeIn = g => (S.guildId === g.id ? S.guildStake : 0);
 const guildTotal = g => g.real ? Math.max(0, g.pooled - (S.guildId === g.id ? online.myPoolServer : 0)) + myGuildStakeIn(g) : guildNpcStake(g) + myGuildStakeIn(g);
-// a real guild's validators only run once it has at least 2 members (a guild is a team, not a free extra room)
-const guildRunning = g => !g.real || (+g.members || 0) >= 2;
-const guildVals = g => guildRunning(g) ? Math.floor(guildTotal(g)/VSTAKE) : 0;
+// a real guild's validators only run with at least 2 qualified members (wallet sign-in, 5M coins earned, 2 days played),
+// and each member's coins can run at most as many guild validators as that member's own room holds
+const guildRunning = g => !g.real || (+g.qualified || 0) >= 2;
+const myGuildEff = g => S.guildId !== g.id ? 0 : !g.real ? S.guildStake : (guildRunning(g) && online.myQual ? Math.min(S.guildStake, online.myCap * VSTAKE) : 0);
+const guildEffTotal = g => g.real ? Math.max(0, (+g.effPooled || 0) - (S.guildId === g.id ? online.myEffServer : 0)) + myGuildEff(g) : guildTotal(g);
+const guildVals = g => guildRunning(g) ? Math.floor(guildEffTotal(g)/VSTAKE) : 0;
 function guildUptime(g){
   const m = guildMembers(g); let on = m.filter(coOnline).length, n = m.length;
   if (S.guildId === g.id){ n++; if (rt.powered && rt.netOk) on++; }
@@ -937,10 +943,10 @@ function networkIncome(){
   }
   const g = S.guildId && guild(S.guildId);
   if (g){
-    const tot = guildTotal(g), vals = guildVals(g);
+    const tot = guildEffTotal(g), vals = guildVals(g);
     if (vals > 0 && tot > 0){
       const R = vals * VSTAKE * UNIT_RATE * GUILD_EFF * guildUptime(g);
-      const share = S.guildStake / tot;
+      const share = myGuildEff(g) / tot;
       inc += R * share * (g.founder === 'me' ? 1 : 1 - g.fee);
       if (g.founder === 'me') inc += R * (1 - share) * g.fee;
     }
@@ -961,7 +967,7 @@ const CLOUD = {
   // Optional: a free WalletConnect (Reown) project ID adds a "WalletConnect" QR option for phone wallets.
   wcProjectId: '',
 };
-const online = { sb:null, user:null, status:'starting', err:'', realCos:[], realGuilds:[], realDeleg:0, myPoolServer:0, timer:null, busy:false, warned:false };
+const online = { sb:null, user:null, status:'starting', err:'', realCos:[], realGuilds:[], realDeleg:0, myPoolServer:0, myQual:false, myCap:0, myEffServer:0, sec:null, docket:[], secShown:'', timer:null, busy:false, warned:false };
 const isReal = id => typeof id === 'string' && id.startsWith('p_');
 const isRealGuild = id => typeof id === 'string' && id.startsWith('rg_');
 const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timed out')), ms))]);
@@ -1149,6 +1155,7 @@ async function cloudSync(force = false){
   try {
     const me = uid(), sb = online.sb;
     S.owner = me; S.lastSave = Date.now(); dropBotLinks();
+    await secLoad();
     await cloudPush();
     const ci = CITIES.find(c => c[0] === S.city);
     const up = await sb.rpc('update_company', { p_name:S.company, p_city:S.city || null, p_lat:ci ? ci[2] : null, p_lon:ci ? ci[3] : null,
@@ -1161,7 +1168,7 @@ async function cloudSync(force = false){
       sb.from('guild_pools').select('*').limit(200),
       sb.from('delegations').select('amount').eq('company_id', me),
       sb.from('delegations').select('company_id,amount').eq('staker_id', me),
-      sb.from('guild_members').select('guild_id,stake').eq('player_id', me).maybeSingle(),
+      sb.from('guild_member_info').select('guild_id,stake,qualified,cap,eff').eq('player_id', me).maybeSingle(),
     ]);
     for (const r of [cos, gps, toMe, mine, mem]) if (r.error) throw r.error;
     online.realCos = (cos.data || []).filter(p => p.id !== me).map(p => { const c = CITIES.find(x => x[0] === p.city);
@@ -1170,13 +1177,16 @@ async function cloudSync(force = false){
         down:p.online ? 0 : Infinity, slashed:p.recently_slashed ? S.block + 10 : 0, vals:p.validators || 0,
         farms:(Array.isArray(p.farms) ? p.farms : []).slice(0, 5).map(f => ({ city:String(f.city || ''), tier:Math.max(0, Math.min(2, +f.tier || 0)) })) }; });
     online.realGuilds = (gps.data || []).map(g => ({ id:'rg_' + g.id, uuid:g.id, real:true, name:g.name, color:g.color, fee:+g.fee,
-      founder:g.owner_id === me ? 'me' : 'p_' + g.owner_id, pooled:+g.pooled || 0, members:+g.members || 0 }));
+      founder:g.owner_id === me ? 'me' : 'p_' + g.owner_id, pooled:+g.pooled || 0, members:+g.members || 0,
+      qualified:+g.qualified || 0, effPooled:+g.eff_pooled || 0 }));
     online.realDeleg = (toMe.data || []).reduce((a, r) => a + (+r.amount || 0), 0);
     // the server is the source of truth for stakes with real players and real guild pools
     for (const k of Object.keys(S.dels)) if (isReal(k)) delete S.dels[k];
     (mine.data || []).forEach(r => { S.dels['p_' + r.company_id] = +r.amount; });
-    if (mem.data){ S.guildId = 'rg_' + mem.data.guild_id; S.guildStake = +mem.data.stake; online.myPoolServer = +mem.data.stake; }
-    else if (isRealGuild(S.guildId)){ S.guildId = null; S.guildStake = 0; online.myPoolServer = 0; }
+    if (mem.data){ S.guildId = 'rg_' + mem.data.guild_id; S.guildStake = +mem.data.stake; online.myPoolServer = +mem.data.stake;
+      online.myQual = !!mem.data.qualified; online.myCap = +mem.data.cap || 0; online.myEffServer = +mem.data.eff || 0; }
+    else { if (isRealGuild(S.guildId)){ S.guildId = null; S.guildStake = 0; } online.myPoolServer = 0; online.myEffServer = 0; }
+    secShow();
     online.status = 'online'; online.err = '';
     realLoad(); gplsLoad();
     if (S.gplsPending && S.gplsPending.tx && !gpls.busy && isWalletUser()){ const p = S.gplsPending; gplsVerify(p.tx, p.id, 2); }
@@ -1983,7 +1993,7 @@ function tabCompany(){
   const gl = NET.guilds().slice().sort((a,b)=>guildTotal(b)-guildTotal(a)).slice(0,8).map((g,i)=>`<div class="lb ${S.guildId===g.id?'me':''}"><span>#${i+1} <span style="color:#${g.color.toString(16).padStart(6,'0')}">●</span> ${esc(g.name)}</span><span class="mono">${guildVals(g)} val · ${fmt(guildTotal(g))}</span></div>`).join('');
   const g = forkGain();
   return `${accountSection()}${gplsSection()}${mainnetSection()}<div class="sec"><h3>Company name</h3><div style="display:flex;gap:8px;align-items:center"><input type="text" maxlength="28" id="coname" value="${esc(ui.nameDraft ?? S.company)}" data-input="name" style="flex:1;min-width:0" aria-label="Company name"><button class="btn sm" data-act="saveName">Save</button></div><div class="desc" id="name_msg" style="margin-top:6px;color:${ui.nameMsg && ui.nameMsg.ok ? 'var(--good)' : 'var(--bad)'}">${ui.nameMsg && Date.now() < ui.nameMsg.until ? esc(ui.nameMsg.t) : ''}</div></div>
-  ${rankedSection()}${earnSection()}${inviteSection()}${ceoSection()}
+  ${secSection()}${rankedSection()}${earnSection()}${inviteSection()}${ceoSection()}
   <div class="sec"><h3>Practice season ${S.season} leaderboard · ends in ${S.seasonEnd - S.block} blocks</h3><div class="card">${lb}</div><div class="note">You're #${myRank+1} of ${full.length}. Ranked by net worth. ${online.user ? 'Everyone here is a real player.' : 'Other companies are computer-run. Sign in to compete with real players.'}</div></div>
   <div class="sec"><h3>Guild leaderboard</h3><div class="card">${gl}</div></div>
   <div class="sec"><h3>Hard Fork</h3><div class="card">
@@ -2018,18 +2028,22 @@ function companyCard(c){
   </div>`;
 }
 function guildCard(g){
-  const m = guildMembers(g), tot = guildTotal(g), vals = guildVals(g), up = guildUptime(g), share = tot ? S.guildStake/tot : 0;
+  const m = guildMembers(g), tot = guildTotal(g), eff = guildEffTotal(g), vals = guildVals(g), up = guildUptime(g), share = eff ? myGuildEff(g)/eff : 0;
   const R = vals*VSTAKE*UNIT_RATE*GUILD_EFF*up, mine = R*share*(g.founder==='me'?1:1-g.fee) + (g.founder==='me' ? R*(1-share)*g.fee : 0);
-  const next = VSTAKE - (tot % VSTAKE), founder = g.founder === 'me' ? 'you' : esc(company(g.founder)?.name || '—');
+  const next = VSTAKE - (eff % VSTAKE), founder = g.founder === 'me' ? 'you' : esc(company(g.founder)?.name || '—');
   return `<div class="card" style="border-left:3px solid #${g.color.toString(16).padStart(6,'0')}">
     <div class="row"><div class="name">${esc(g.name)}</div><span class="tag">${(g.fee*100).toFixed(0)}% fee</span></div>
     <div class="desc">Founded by ${founder} · ${m.length + 1} members</div>
     <div class="kv"><span>Pooled stake</span><span>${fmt(tot)}</span></div>
     <div class="kv"><span>Guild validators</span><span>${vals}</span></div>
-    ${guildRunning(g) ? '' : `<div class="note" style="color:var(--warn,#ffb020)">⏸ Guild validators start once a second company joins. Pooled coins are safe and count as soon as it does.</div>`}
+    ${g.real ? `<div class="kv"><span>Qualified members</span><span>${+g.qualified || 0} of ${+g.members || 0}</span></div>` : ''}
+    ${guildRunning(g) ? '' : `<div class="note" style="color:var(--warn,#ffb020)">⏸ Guild validators start once 2 members qualify: signed in with a wallet, 5M coins earned and played on 2 different days. Pooled coins are safe.</div>`}
+    ${g.real && guildRunning(g) && !online.myQual ? `<div class="note" style="color:var(--warn,#ffb020)">⏸ Your pooled coins don't run validators yet: sign in with a wallet, earn 5M coins and play on 2 days.</div>` : ''}
+    ${g.real && online.myQual && S.guildStake > online.myCap * VSTAKE ? `<div class="note" style="color:var(--warn,#ffb020)">Your room holds ${online.myCap} validators, so only ${fmt(online.myCap * VSTAKE)} of your pooled coins run guild validators. Grow your room to put the rest to work.</div>` : ''}
     <div class="kv"><span>Members online</span><span>${(up*100).toFixed(0)}%</span></div>
     <div class="kv"><span>Your contribution</span><span>${fmt(S.guildStake)} (${(share*100).toFixed(2)}%)</span></div>
     <div class="kv"><span>Your guild earnings</span><span>${fmt(mine*forkMult())}/block</span></div>
+    ${eff < tot ? `<div class="kv"><span>Stake running validators</span><span>${fmt(eff)}</span></div>` : ''}
     <div class="bar"><i style="width:${(1 - next/VSTAKE)*100}%"></i></div><div class="desc">${fmt(next)} more pooled stake switches on guild validator #${vals+1}.</div>
     <div class="btns">${[0.25,0.5,1].map(p=>`<button class="btn sm" data-act="guildAdd" data-arg="${p}" ${S.coins<1?'disabled':''}>Add ${p*100}% of coins</button>`).join('')}</div>
     <div class="btns">${S.guildStake>0?[0.5,1].map(p=>`<button class="btn sm ghost" data-act="guildOut" data-arg="${p}">Withdraw ${p*100}%</button>`).join(''):''}<button class="btn sm ghost" data-act="worldGuild">Show members on globe</button><button class="btn sm danger" data-act="leaveGuild">Leave guild</button></div>
@@ -3288,6 +3302,81 @@ async function refLoad(force = false){
   refs.busy = false; render(true);
 }
 const refLink = () => refs.info && refs.info.code ? `${location.origin}/?ref=${refs.info.code}` : '';
+
+/* =========================================================
+   SEC: automatic, rule-based investigations (rules run on the server every 30 minutes; nobody picks the cases)
+   Court verdicts come from a future PulseChain block hash fixed when the case goes to court.
+   ========================================================= */
+const SEC_RULES = {
+  R1:['Unexplained earnings', 'Never Hard Forked, and the server counted more earnings than the game itself made (over 2% and 50M more).'],
+  R2:['Shell guild', 'Holds 90% or more of a guild pool of 1B+ while no other member is a qualified player.'],
+  R3:['Impossible speed', '10 or more saves in 24 hours refused for running faster than real time or far over the earnings limit.'],
+};
+const SEC_STATUS = { open:'⚖️ Awaiting answer', settled:'🤝 Settled', in_court:'🏛️ In court', won:'✅ Won in court', lost:'❌ Lost in court', defaulted:'⌛ No answer: settled' };
+async function secLoad(){
+  if (!online.sb || !online.user) return;
+  try {
+    const [r, d] = await Promise.all([online.sb.rpc('sec_my'), online.sb.rpc('sec_docket')]);
+    if (!d.error) online.docket = d.data || [];
+    if (r.error || !r.data) return;
+    online.sec = r.data;
+    // the server already took these coins off the books; remove them from the save too
+    const billed = +r.data.billed || 0, unpaid = billed - (+S.secPaid || 0);
+    if (unpaid > 0){
+      let rest = unpaid; const a = Math.min(rest, S.coins); S.coins -= a; rest -= a;
+      if (rest > 0){ const b = Math.min(rest, S.ownStake); S.ownStake -= b; rest -= b; }
+      S.secPaid = billed; log(`🏛️ SEC: ${fmt(unpaid)} coins paid.`, 'warn'); save();
+    }
+  } catch(e){}
+}
+const secOpenCase = () => (online.sec && online.sec.cases || []).find(c => c.status === 'open' || c.status === 'in_court');
+function secShow(){ const c = secOpenCase(); if (c && c.status === 'open' && online.secShown !== c.id){ online.secShown = c.id; setTimeout(() => secModal(), 400); } }
+const blockLink = n => `<a href="https://scan.pulsechain.com/block/${n}" target="_blank" rel="noopener">#${Number(n).toLocaleString()}</a>`;
+function secEvidence(c){
+  const e = c.evidence || {};
+  return (c.rules || []).map(k => { const r = SEC_RULES[k] || [k, '']; const x = e[k] || {};
+    const facts = k === 'R1' ? `Server counted ${fmt(+x.server_counted)} earned; the game's own lifetime shows ${fmt(+x.game_lifetime)} (${fmt(+x.unexplained)} unexplained).`
+      : k === 'R2' ? `Your stake ${fmt(+x.your_stake)} of a ${fmt(+x.guild_pool)} pool; ${x.other_members} other member(s), none qualified.`
+      : k === 'R3' ? `${x.refused_saves_24h} refused saves in the last 24 hours.` : '';
+    return `<div class="card"><div class="name">${k} · ${esc(r[0])}</div><div class="desc">${esc(r[1])}</div><div class="desc" style="margin-top:4px"><b>Evidence:</b> ${facts}</div></div>`; }).join('');
+}
+function secCourtInfo(c){
+  if (c.status === 'in_court') return `<p>Your lawyer has filed. ${c.court_block ? `The verdict comes from PulseChain block ${blockLink(c.court_block)}, which didn't exist when it was chosen.` : 'In a few minutes the court picks a PulseChain block that doesn’t exist yet; its hash decides the verdict.'}</p>`;
+  if (c.status === 'won' || c.status === 'lost') return `<p>Verdict from block ${blockLink(c.court_block)}. Check it yourself: sha256 of <span class="mono">${esc(c.id)}${esc(c.court_hash || '')}</span>, and if the first byte is under 128 the company wins.</p>`;
+  return '';
+}
+function secModal(force){
+  const c = secOpenCase() || (force && online.sec && (online.sec.cases || [])[0]); if (!c) return;
+  const btns = c.status === 'open'
+    ? `<div class="btns"><button class="btn" data-act="secSettle" data-arg="${c.id}">Settle: pay ${fmt(+c.settle_amt)}</button><button class="btn ghost" data-act="secLawyer" data-arg="${c.id}">Hire a lawyer: ${fmt(+c.fee_amt)}</button></div>
+       <p class="note">Settle and the case closes. With a lawyer the case goes to court: win and you keep everything else; lose and you also lose ${fmt(+c.loss_amt)} (half your assets). It's a 50/50 decided by a future PulseChain block. No answer by ${new Date(c.deadline).toLocaleString()} counts as settling.</p>`
+    : `<div class="btns"><button class="btn" data-act="closeModal">OK</button></div>`;
+  showModal(`<h2>🏛️ The SEC has opened a case</h2>
+    <p><b>${esc(c.company || S.company)}</b> broke a published rule. Cases open automatically from the rules below; nobody picks them by hand.</p>
+    ${secEvidence(c)}
+    <div class="kv"><span>Status</span><span>${SEC_STATUS[c.status] || c.status}</span></div>
+    <div class="kv"><span>Assets when opened</span><span>${fmt(+c.assets)}</span></div>
+    ${+c.collected ? `<div class="kv"><span>Paid so far</span><span>${fmt(+c.collected)}</span></div>` : ''}
+    ${secCourtInfo(c)}${btns}`);
+}
+async function secChoose(id, choice){
+  if (!online.sb) return;
+  closeModal();
+  if (!await cloudCall(choice === 'settle' ? 'Settling with the SEC' : 'Hiring a lawyer', () => online.sb.rpc('sec_choose', { p_case:id, p_choice:choice }))) return;
+  log(choice === 'settle' ? '🤝 Case settled with the SEC.' : '🏛️ Lawyer hired. The court picks a future PulseChain block to decide the verdict.');
+  render(true);
+}
+function secSection(){
+  if (!online.sb || !online.user) return '';
+  const c = secOpenCase(), dk = (online.docket || []).slice(0, 8);
+  const rules = Object.entries(SEC_RULES).map(([k, r]) => `<div class="desc"><b>${k} ${esc(r[0])}:</b> ${esc(r[1])}</div>`).join('');
+  return `<div class="sec"><h3>🏛️ SEC</h3>
+    ${c ? `<div class="card" style="border-color:rgba(255,80,80,.6)"><div class="row"><div class="name">Open case: ${(c.rules || []).join(', ')}</div><span class="tag">${SEC_STATUS[c.status]}</span></div><div class="btns"><button class="btn sm" data-act="secOpen">View case</button></div></div>` : ''}
+    <div class="card"><div class="desc">The SEC checks every active company every 30 minutes against fixed rules and only opens a case when one is broken. Cases offer a choice: settle for 10% of assets, or pay a lawyer 5% and go to court (win: keep everything; lose: lose half). Verdicts come from a future PulseChain block hash, so nobody, not even the developers, can choose them.</div>${rules}
+      <div class="note" style="margin-top:6px">One case at a time, and no new case within 7 days of the last one. R1 is only ever charged once.</div></div>
+    ${dk.length ? `<div class="desc" style="margin:8px 0 2px;font-weight:600">Public docket</div>${dk.map(d => `<div class="lb"><span>${esc(d.company || '—')} · ${(d.rules || []).join(', ')}</span><span class="mono">${SEC_STATUS[d.status] || d.status}${d.court_block ? ` · ${blockLink(d.court_block)}` : ''}</span></div>`).join('')}` : ''}
+  </div>`;
+}
 function inviteSection(){
   if (!online.sb || !online.user) return '';
   if (online.user.is_anonymous) return `<div class="sec"><h3>🤝 Invite friends</h3><div class="card"><div class="desc">Sign in with a wallet to get your own invite link. Friends who join through it go straight into your guild and boost your weekly prize score.</div></div></div>`;
