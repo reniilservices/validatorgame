@@ -149,3 +149,8 @@ begin
 end $$;
 drop trigger if exists seasons_notify on public.seasons;
 create trigger seasons_notify after insert or update of closed_at on public.seasons for each row execute function public.season_notify();
+
+-- audit tidy (applied as audit_023_tidy)
+revoke all on function public.season_notify(), public.sec_case_notify() from public, anon, authenticated;
+alter function public.coin_txt(numeric) set search_path = public;
+revoke all on function public.is_admin() from anon;
