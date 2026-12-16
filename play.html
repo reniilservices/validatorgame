@@ -2342,11 +2342,11 @@ const scene3 = (() => {
     P.bbBoard.position.y = 5.2; P.bb.add(P.bbBoard);
     for (const x of [-1.8, 1.8]){ const l = box(0.15, 4.3, 0.15, M(0x555555)); l.position.set(x, 2.15, -0.1); P.bb.add(l); }
     P.bb.position.set(-w/4, 0, -d/2 - 2.5); room.add(P.bb);
-    // ad billboards: 3 per site, in a straight row along the back yard wall (like the neon sign on the wall),
-    // to the right of the marketing billboard so it never hides them
+    // ad billboards: 3 per site, in a straight row along the left yard wall, facing in like the neon sign
+    // (this side stays clear of the side panel and of the marketing billboard)
     P.adBoards = [];
-    const adX0 = -w/4 + 1.5, adX1 = w/2 + 7.4, adZ = -d/2 - 4.8 + 0.3;
-    [0, 1, 2].map(k => [adX0 + (adX1 - adX0) * (k + 0.5) / 3, adZ]).forEach(([x, z], k) => {
+    const adZ0 = -d/2 - 3.4, adZ1 = d/2 + 3.6, adX = -w/2 - 4 + 0.3;
+    [0, 1, 2].map(k => [adX, adZ0 + (adZ1 - adZ0) * (k + 0.5) / 3]).forEach(([x, z], k) => {
       const g = new THREE.Group(), cv = document.createElement('canvas'); cv.width = 1024; cv.height = 384;
       const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 4;
       const frame = M(0x1b1d22, { metalness:0.5, roughness:0.5 });
@@ -2355,7 +2355,7 @@ const scene3 = (() => {
       for (const px of [-1.3, 1.3]) g.add(at(box(0.12, 2.1, 0.12, M(0x555a63, { metalness:0.6, roughness:0.4 })), px, 0.85, -0.08));
       const glow = new THREE.Mesh(new THREE.BoxGeometry(3.86, 0.05, 0.05), new THREE.MeshBasicMaterial({ color:0xff3cac }));
       glow.position.set(0, 2.0, 0.08); g.add(glow);
-      g.position.set(x, 0, z); room.add(g);
+      g.position.set(x, 0, z); g.rotation.y = Math.PI/2; room.add(g);
       P.adBoards.push({ board, cv, tx, glow, ad:null });
     });
     drawAds();
