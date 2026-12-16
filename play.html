@@ -659,6 +659,7 @@ const actions = {
   adReview(a){ const [id, ok] = String(a).split(':'); adReview(id, ok === '1'); },
   msgs(){ ui.msgTab = ui.msgTab || 'all'; msgOpen(); msgLoad(true); },
   msgTab(a){ ui.msgTab = a; msgOpen(); },
+  newsOk(){ const top = (online.msgs || []).reduce((a, m) => Math.max(a, m.id), 0); if (top > msgSeen()){ try { localStorage.setItem('vt_msg_seen', String(top)); } catch(e){} } closeModal(); msgBadge(); },
   msgAdmin(){ ui.msgForm = !ui.msgForm; msgOpen(); },
   msgPost(){ msgPost(); },
   msgDel(id){ msgDel(id); },
@@ -3463,7 +3464,7 @@ function secSection(){
    MESSAGE CENTER: announcements, events, seasons and personal notices (separate from the game log).
    Only the admin wallet can post; the server checks it.
    ========================================================= */
-const MSG_KINDS = { announcement:['📣','Announcement'], update:['🛠️','Update'], event:['⚡','Event'], season:['🏆','Season'], sec:['🏛️','SEC'] };
+const MSG_KINDS = { announcement:['📣','Announcement'], update:['🛠️','Update'], event:['⚡','Event'], season:['🏆','Season'], sec:['🏛️','SEC'], ads:['📺','Billboards'] };
 const MSG_TABS = [['all','All'], ['me','For you'], ['announcement','News'], ['event','Events'], ['season','Seasons']];
 const msgSeen = () => { try { return +localStorage.getItem('vt_msg_seen') || 0; } catch(e){ return 0; } };
 async function msgLoad(force){
@@ -3476,7 +3477,7 @@ async function msgLoad(force){
       const a = await online.sb.rpc('is_admin'); if (!a.error){ online.isAdmin = !!a.data; online.adminFor = online.user.id; } }
     if (online.user && online.user.is_anonymous) online.isAdmin = false;
   } catch(e){}
-  online.msgBusy = false; msgBadge();
+  online.msgBusy = false; msgBadge(); setTimeout(newsPopup, 2500);
   if (!ui.msgForm && $('#modal').classList.contains('on') && $('#mbox').querySelector('.mlist')) msgOpen();
 }
 function msgBadge(){
@@ -3510,6 +3511,24 @@ function msgOpen(){
   const top = all.reduce((a, m) => Math.max(a, m.id), 0);
   if (top > seen){ try { localStorage.setItem('vt_msg_seen', String(top)); } catch(e){} }
   msgBadge();
+}
+// "What's new" popup: shows unread news, updates, events and season messages when you open the game
+// (and when new ones arrive while you play). SEC notices have their own window.
+let newsMax = 0, newsTries = 0;
+function newsPopup(){
+  if (visit) return;
+  const seen = msgSeen(), cutoff = Date.now() - 14*864e5;
+  const list = (online.msgs || []).filter(m => m.id > seen && m.id > newsMax && m.kind !== 'sec' && new Date(m.created_at) > cutoff);
+  if (!list.length) return;
+  if ($('#modal').classList.contains('on')){ if (newsTries++ < 40) setTimeout(newsPopup, 5000); return; }
+  newsTries = 0; newsMax = list.reduce((a, m) => Math.max(a, m.id), newsMax);
+  const top = list.slice().sort((a, b) => (b.pinned - a.pinned) || (new Date(b.created_at) - new Date(a.created_at))).slice(0, 5);
+  const item = m => { const k = MSG_KINDS[m.kind] || ['•', m.kind], body = m.body && m.body.length > 260 ? m.body.slice(0, 257) + '…' : m.body;
+    return `<div class="msg new ${m.player_id ? 'me' : ''}"><div class="mt"><span>${m.pinned ? '📌 ' : ''}${k[0]} ${esc(m.title)}</span><small>${m.player_id ? 'For you · ' : ''}${esc(k[1])} · ${msgAgo(m.created_at)}</small></div>
+      ${body ? `<div class="mb">${esc(body)}</div>` : ''}${m.link ? `<div class="btns"><a class="btn sm ghost" href="${esc(m.link)}" target="_blank" rel="noopener">Open link</a></div>` : ''}</div>`; };
+  showModal(`<h2>📰 What's new</h2><p class="note" style="margin-top:-4px">${list.length === 1 ? '1 new message' : `${list.length} new messages`} since you were last here.</p>
+    <div class="mlist">${top.map(item).join('')}</div>${list.length > top.length ? `<p class="note">+ ${list.length - top.length} more in 🔔 Messages.</p>` : ''}
+    <div class="btns"><button class="btn" data-act="newsOk">Got it</button><button class="btn ghost" data-act="msgs">All messages</button></div>`);
 }
 async function msgPost(){
   const v = id => (document.getElementById(id) || {}).value || '';
