@@ -3601,7 +3601,7 @@ function adList(){
   for (const h of [HOUSE_ADS[0], HOUSE_ADS[2]]) if (list.length < 3) list.push(h);
   return list;
 }
-const adImgUrl = p => `${CLOUD.url}/storage/v1/object/public/ads/${p}`;
+const adImgUrl = p => p.startsWith('/') ? p : `${CLOUD.url}/storage/v1/object/public/ads/${p}`;   // /ads/... = the game's own ad pictures
 function adImage(path){
   let im = adsState.imgs.get(path);
   if (!im){ im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => { try { scene3.drawAds(); } catch(e){} }; im.src = adImgUrl(path); adsState.imgs.set(path, im); }
@@ -3615,10 +3615,7 @@ function paintAd(cv, ad){
   const im = ad.previewImg || (ad.image_path ? adImage(ad.image_path) : null), pic = im && (im.width || (im.complete && im.naturalWidth));
   g.save(); g.clearRect(0, 0, W, H); g.fillStyle = '#0b0d14'; g.fillRect(0, 0, W, H);
   if (pic){ if (im.naturalWidth) drawCover(g, im, W, H); else g.drawImage(im, 0, 0, W, H);
-    const gr = g.createLinearGradient(0, H*0.5, 0, H); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,.85)'); g.fillStyle = gr; g.fillRect(0, H*0.5, W, H*0.5);
-    g.fillStyle = col; g.fillRect(0, H - 10, W, 10);
-    g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.fillStyle = '#fff'; fitText(g, ad.title, W - 80, 64, 'bold'); g.fillText(ad.title, 40, ad.tagline ? H - 78 : H - 40);
-    if (ad.tagline){ g.fillStyle = 'rgba(255,255,255,.85)'; fitText(g, ad.tagline, W - 80, 32, '500'); g.fillText(ad.tagline, 40, H - 34); }
+    g.fillStyle = col; g.fillRect(0, H - 8, W, 8);
   } else {
     const gr = g.createLinearGradient(0, 0, W, H); gr.addColorStop(0, col); gr.addColorStop(1, '#14101f'); g.fillStyle = gr; g.fillRect(0, 0, W, H);
     g.globalAlpha = 0.12; g.fillStyle = '#fff'; for (let i = -H; i < W; i += 60){ g.beginPath(); g.moveTo(i, H); g.lineTo(i + H, 0); g.lineTo(i + H + 22, 0); g.lineTo(i + 22, H); g.fill(); } g.globalAlpha = 1;
@@ -3695,7 +3692,7 @@ function adBookOpen(){
       <input id="ad-tag" type="text" maxlength="80" placeholder="Tagline (optional)">
       <input id="ad-link" type="text" maxlength="300" placeholder="Link: https://your-site or https://x.com/you">
       <label class="desc">Colour <input id="ad-color" type="color" value="#ff3cac" style="width:64px;vertical-align:middle"></label>
-      <label class="desc">Picture (optional, PNG/JPG/WebP, cropped to 1024×384 and shrunk to under 150 KB) <input id="ad-img" type="file" accept="image/png,image/jpeg,image/webp"></label>
+      <label class="desc">Picture (optional, PNG/JPG/WebP, cropped to 1024×384 and shrunk to under 150 KB). A picture fills the whole board, so put any text you want seen in the picture itself. <input id="ad-img" type="file" accept="image/png,image/jpeg,image/webp"></label>
       <div class="desc" id="ad-img-note"></div>
       <select id="ad-plan"><option value="day">1 day · ${fmt(+q.day)} coins</option><option value="week">1 week · ${fmt(+q.week)} coins</option></select>
     </div>

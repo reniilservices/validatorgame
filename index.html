@@ -248,7 +248,7 @@ input[type=range]::-moz-range-thumb{width:24px;height:24px;border:0;border-radiu
 .adcard{background:var(--card);border:1px solid var(--line);border-radius:18px;overflow:hidden;display:flex;flex-direction:column}
 .adcard .art{aspect-ratio:1024/384;position:relative;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:30px 16px 10px;text-align:center;background-size:cover;background-position:center;overflow:hidden}
 .adcard .art.pic{justify-content:flex-end;align-items:flex-start;text-align:left}
-.adcard .art.pic::after{content:'';position:absolute;inset:45% 0 0;background:linear-gradient(transparent,rgba(0,0,0,.85))}
+
 .adcard .art b,.adcard .art span{position:relative;z-index:1;text-shadow:0 2px 10px rgba(0,0,0,.5)}
 .adcard .art b{font-size:21px;line-height:1.15}.adcard .art span{font-size:13px;opacity:.9;margin-top:3px}
 .adcard .art .tagl{position:absolute;text-shadow:none;margin:0;top:8px;left:8px;z-index:2;font-size:10px;font-weight:700;letter-spacing:.08em;background:rgba(0,0,0,.6);padding:3px 7px;border-radius:5px}
@@ -731,10 +731,10 @@ sb('world_companies?select=validators,city&limit=1000').then(rows => {
   const big = n => { n = +n || 0; return n >= 1e9 ? (n/1e9).toFixed(n >= 1e10 ? 0 : 1).replace(/\.0$/, '') + 'B' : n >= 1e6 ? Math.round(n/1e6) + 'M' : n.toLocaleString(); };
   const dom = l => { try { return new URL(l).hostname.replace(/^www\./, ''); } catch(e){ return ''; } };
   const col = c => /^#[0-9a-f]{6}$/i.test(c || '') ? c : '#ff3cac';
-  const card = a => { const pic = a.image_path ? `${SITE.sb}/storage/v1/object/public/ads/${encodeURI(a.image_path)}` : '', d = dom(a.link);
+  const card = a => { const pic = a.image_path ? (a.image_path.startsWith('/') ? a.image_path : `${SITE.sb}/storage/v1/object/public/ads/${encodeURI(a.image_path)}`) : '', d = dom(a.link);
     return `<div class="adcard rv in"><div class="art${pic ? ' pic' : ''}" style="${pic ? `background-image:url('${esc(pic)}')` : `background:linear-gradient(135deg,${col(a.color)},#14101f)`}">
-      <span class="tagl">${a.house ? (a.slot ? 'AD SPACE' : 'VALIDATOR TYCOON') : 'AD · ' + esc((a.company || '').toUpperCase())}</span><b>${esc(a.title)}</b>${a.tagline ? `<span>${esc(a.tagline)}</span>` : ''}</div>
-      <div class="meta"><span>${a.house ? (a.slot ? 'Free slot' : 'From the team') : `${a.clicks || 0} clicks${a.ends_at ? ' · until ' + new Date(a.ends_at).toLocaleDateString(undefined, { day:'numeric', month:'short' }) : ''}`}</span>
+      <span class="tagl">${a.house ? (a.slot ? 'AD SPACE' : 'VALIDATOR TYCOON') : 'AD · ' + esc((a.company || '').toUpperCase())}</span>${pic ? '' : `<b>${esc(a.title)}</b>${a.tagline ? `<span>${esc(a.tagline)}</span>` : ''}`}</div>
+      ${pic ? `<div class="meta" style="padding-bottom:0;color:#fff"><b>${esc(a.title)}</b></div>` : ''}<div class="meta"><span>${a.house ? (a.slot ? 'Free slot' : 'From the team') : `${a.clicks || 0} clicks${a.ends_at ? ' · until ' + new Date(a.ends_at).toLocaleDateString(undefined, { day:'numeric', month:'short' }) : ''}`}</span>
       ${a.slot ? `<a href="play">Book it →</a>` : d ? `<a href="${esc(a.link)}" target="_blank" rel="noopener noreferrer nofollow">${esc(d)} ↗</a>` : ''}</div></div>`; };
   Promise.all([
     sb('ads?select=id,company,title,tagline,link,image_path,color,clicks,ends_at,starts_at&status=eq.live&order=starts_at.asc&limit=24').catch(() => []),
