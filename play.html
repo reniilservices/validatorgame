@@ -303,7 +303,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>'
 function freshState(keep = {}){
   return {
     v:1, company: keep.company || 'My Staking Co.',
-    coins:1_500_000, ownStake:0, deleg:0, whaleStake:0, secPaid:keep.secPaid || 0,
+    coins:1_500_000, ownStake:0, deleg:0, whaleStake:0, secPaid:keep.secPaid || 0, adsPaid:keep.adsPaid || 0,
     nodes:[{ type:0, status:'ok', hot:false, repairT:0 }],
     era:0, commission:0.10, rep:50, marketing:0, cooling:0, techs:0,
     ups:false, upsCharge:30, generator:false, solar:false, backup4g:false, satellite:false,
@@ -617,9 +617,9 @@ const actions = {
   whaleYes(){ if (!S.pendingWhale) return closeModal(); if (capacity()-totalStake() < 2*VSTAKE){ log('Not enough free validator slots for the whale.', 'bad'); delete S.pendingWhale; return closeModal(); } S.whaleStake = 2*VSTAKE; S.ev.whale = {until:S.block+150, down:0, total:0}; delete S.pendingWhale; log('🐋 Whale accepted! Keep downtime under 2% for 150 blocks.', 'warn'); closeModal(); },
   whaleNo(){ delete S.pendingWhale; closeModal(); log('You turned the whale down.'); },
   fork(){ showModal(`<h2>Hard Fork?</h2><p>Fork the network and start a new world. You lose your coins, stake, hardware and room.</p><p>You keep your badges and gain <b>${forkGain()}</b> fork point(s). Each point gives +25% to all rewards, forever. You'll have ${S.forkPoints+forkGain()} in total.</p><div class="btns"><button class="btn" data-act="forkYes">Fork it</button><button class="btn ghost" data-act="closeModal">Not yet</button></div>`); },
-  forkYes(){ const g = forkGain(); if (g<=0) return closeModal(); const keep = { company:S.company, ceo:S.ceo, ceoFree:S.ceoFree, gplsItems:S.gplsItems, gplsCredited:S.gplsCredited, boostUntil:S.boostUntil, decor:S.decor, decorOwned:S.decorOwned, city:S.city, world:S.world, guildId:(S.guildId==='g_me'?'g_me':null), forkPoints:S.forkPoints+g, forks:S.forks+1, secPaid:S.secPaid || 0, badges:S.badges, season:S.season, lowGfx:S.lowGfx, seenHelp:true }; S = freshState(keep); ensureWorld(); S.badges.forked = true; closeModal(); selected=-1; scene3.full(); log(`🍴 Hard Fork complete. ${S.forkPoints} fork points: ×${forkMult().toFixed(2)} rewards.`, 'good'); save(); render(true); },
+  forkYes(){ const g = forkGain(); if (g<=0) return closeModal(); const keep = { company:S.company, ceo:S.ceo, ceoFree:S.ceoFree, gplsItems:S.gplsItems, gplsCredited:S.gplsCredited, boostUntil:S.boostUntil, decor:S.decor, decorOwned:S.decorOwned, city:S.city, world:S.world, guildId:(S.guildId==='g_me'?'g_me':null), forkPoints:S.forkPoints+g, forks:S.forks+1, secPaid:S.secPaid || 0, adsPaid:S.adsPaid || 0, badges:S.badges, season:S.season, lowGfx:S.lowGfx, seenHelp:true }; S = freshState(keep); ensureWorld(); S.badges.forked = true; closeModal(); selected=-1; scene3.full(); log(`🍴 Hard Fork complete. ${S.forkPoints} fork points: ×${forkMult().toFixed(2)} rewards.`, 'good'); save(); render(true); },
   reset(){ showModal(`<h2>Reset everything?</h2><p>This wipes your save in this browser, including badges and fork points.</p><div class="btns"><button class="btn danger" data-act="resetYes">Wipe save</button><button class="btn ghost" data-act="closeModal">Cancel</button></div>`); },
-  resetYes(){ try{ localStorage.removeItem(SAVE_KEY);}catch(e){} S = freshState({seenHelp:true, secPaid:S.secPaid || 0}); ensureWorld(); closeModal(); selected=-1; scene3.full(); render(true); },
+  resetYes(){ try{ localStorage.removeItem(SAVE_KEY);}catch(e){} S = freshState({seenHelp:true, secPaid:S.secPaid || 0, adsPaid:S.adsPaid || 0}); ensureWorld(); closeModal(); selected=-1; scene3.full(); render(true); },
   world(){ if (!S.city){ tab = 'network'; log('🌍 Pick your city in the Network tab to appear on the map.', 'warn'); } globe.open(); },
   worldClose(){ globe.close(); },
   worldFocus(a){ globe.open(); globe.focus(a); globe.showCard(a); },
@@ -651,6 +651,10 @@ const actions = {
     if (g.id === 'g_me'){ guildMembers(g).forEach(c => c.guild = null); W().guilds = W().guilds.filter(x => x.id !== 'g_me'); }
     NET.leaveGuild(); log(`You left ${g.name}. Your pooled coins are unbonding.`); globe.refresh(); },
   secSettle(id){ secChoose(id, 'settle'); },
+  adBook(){ adBookOpen(); },
+  adBuy(){ adBuy(); },
+  adAdmin(){ adAdminOpen(); },
+  adReview(a){ const [id, ok] = String(a).split(':'); adReview(id, ok === '1'); },
   msgs(){ ui.msgTab = ui.msgTab || 'all'; msgOpen(); msgLoad(true); },
   msgTab(a){ ui.msgTab = a; msgOpen(); },
   msgAdmin(){ ui.msgForm = !ui.msgForm; msgOpen(); },
@@ -768,6 +772,7 @@ document.addEventListener('click', e => {
   const f = actions[b.dataset.act]; if (f){ f(b.dataset.arg); render(true); }
 });
 document.addEventListener('input', e => {
+  if (/^ad-(title|tag|color|link)$/.test(e.target.id || '')) adPreview();
   if (e.target.dataset.input === 'gname') ui.gname = e.target.value;
   if (e.target.dataset.input === 'name') ui.nameDraft = e.target.value;
   if (e.target.dataset.input === 'gc'){ const v = parseFloat(e.target.value) || 0, el = $('#gc_prev'); if (el) el.textContent = v > 0 ? `= ${fmt(Math.floor(v * coinRate()))} coins` : ''; }
@@ -775,9 +780,13 @@ document.addEventListener('input', e => {
   if (e.target.dataset.input === 'commission'){ S.commission = +e.target.value/100; const l = $('#comm-l'); if (l) l.textContent = (S.commission*100).toFixed(0)+'%'; }
 });
 document.addEventListener('change', e => {
+  if (e.target.id === 'ad-img' && e.target.files && e.target.files[0]) adPickImage(e.target.files[0]);
   if (e.target.dataset.input === 'farmcity'){ ui.farmCity = e.target.value; render(true); }
   if (e.target.dataset.input === 'city' && !S.city && e.target.value){ ui.cityPick = e.target.value;
     showModal(`<h2>📍 Set your HQ in ${esc(ui.cityPick)}?</h2><p>Your company will appear on the world map in <b>${esc(ui.cityPick)}</b>. <b>This is permanent</b>: you can't move your HQ later.</p><p class="note">You can still open server farms in other cities from the Build tab.</p><div class="btns"><button class="btn" data-act="cityYes">Yes, set my HQ</button><button class="btn ghost" data-act="cityNo">Choose another</button></div>`); }
+});
+document.addEventListener('click', e => {
+  const a = e.target.closest('[data-adclick]'); if (a && a.dataset.adclick && online.sb && online.user) online.sb.rpc('ad_click', { p_id:a.dataset.adclick }).then(() => {}, () => {});
 });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset && (e.target.dataset.input === 'name' || e.target.dataset.input === 'firstname')){ e.preventDefault(); actions.saveName(e.target.id); } });
 const pbody = $('#pbody');
@@ -841,6 +850,8 @@ const GUILD_FOUND_COST = 5_000_000;
 const DELEGATE_EFF = 0.6;   // staking with someone else earns less than running your own validator
 const GUILD_EFF = 0.75;     // pooled guild validators share running costs between members
 const ui = { sel:null, worldOpen:false, search:'', gname:'', farmCity:'' };
+// billboards: live ads from the server, plus the game's own ads when slots are free
+const adsState = { live:[], mine:[], quote:null, rot:0, imgs:new Map(), at:0, busy:false, admin:[] };
 const pulses = [];   // transient events for the globe: {id, kind}
 
 let coSeq = 1;
@@ -2012,7 +2023,7 @@ function tabCompany(){
   const gl = NET.guilds().slice().sort((a,b)=>guildTotal(b)-guildTotal(a)).slice(0,8).map((g,i)=>`<div class="lb ${S.guildId===g.id?'me':''}"><span>#${i+1} <span style="color:#${g.color.toString(16).padStart(6,'0')}">●</span> ${esc(g.name)}</span><span class="mono">${guildVals(g)} val · ${fmt(guildTotal(g))}</span></div>`).join('');
   const g = forkGain();
   return `${accountSection()}${gplsSection()}${mainnetSection()}<div class="sec"><h3>Company name</h3><div style="display:flex;gap:8px;align-items:center"><input type="text" maxlength="28" id="coname" value="${esc(ui.nameDraft ?? S.company)}" data-input="name" style="flex:1;min-width:0" aria-label="Company name"><button class="btn sm" data-act="saveName">Save</button></div><div class="desc" id="name_msg" style="margin-top:6px;color:${ui.nameMsg && ui.nameMsg.ok ? 'var(--good)' : 'var(--bad)'}">${ui.nameMsg && Date.now() < ui.nameMsg.until ? esc(ui.nameMsg.t) : ''}</div></div>
-  ${secSection()}${rankedSection()}${earnSection()}${inviteSection()}${ceoSection()}
+  ${secSection()}${rankedSection()}${earnSection()}${inviteSection()}${adsSection()}${ceoSection()}
   <div class="sec"><h3>Practice season ${S.season} leaderboard · ends in ${S.seasonEnd - S.block} blocks</h3><div class="card">${lb}</div><div class="note">You're #${myRank+1} of ${full.length}. Ranked by net worth. ${online.user ? 'Everyone here is a real player.' : 'Other companies are computer-run. Sign in to compete with real players.'}</div></div>
   <div class="sec"><h3>Guild leaderboard</h3><div class="card">${gl}</div></div>
   <div class="sec"><h3>Hard Fork</h3><div class="card">
@@ -2329,6 +2340,20 @@ const scene3 = (() => {
     P.bbBoard.position.y = 5.2; P.bb.add(P.bbBoard);
     for (const x of [-1.8, 1.8]){ const l = box(0.15, 4.3, 0.15, M(0x555555)); l.position.set(x, 2.15, -0.1); P.bb.add(l); }
     P.bb.position.set(-w/4, 0, -d/2 - 2.5); room.add(P.bb);
+    // ad billboards: 3 per site, in the yard, turned to face the camera
+    P.adBoards = [];
+    [[w/2 + 4.2, -d/2 - 2.6], [-w/2 - 2.3, 0], [-w/2 - 2.3, d/2 + 3]].forEach(([x, z], k) => {
+      const g = new THREE.Group(), cv = document.createElement('canvas'); cv.width = 1024; cv.height = 384;
+      const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 4;
+      const frame = M(0x1b1d22, { metalness:0.5, roughness:0.5 });
+      const board = new THREE.Mesh(new THREE.BoxGeometry(4.4, 1.65, 0.15), [frame, frame, frame, frame, new THREE.MeshBasicMaterial({ map:tx }), frame]);
+      board.position.y = 4.4; board.userData.adBoard = k; board.castShadow = true; g.add(board);
+      for (const px of [-1.5, 1.5]) g.add(at(box(0.14, 3.7, 0.14, M(0x555a63, { metalness:0.6, roughness:0.4 })), px, 1.65, -0.12));
+      g.add(at(new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.06, 0.22), new THREE.MeshBasicMaterial({ color:0xfff2c0 })), 0, 5.28, 0.14));
+      g.position.set(x, 0, z); g.rotation.y = Math.PI/4; room.add(g);
+      P.adBoards.push({ board, cv, tx, ad:null });
+    });
+    drawAds();
     syncProps(true);
   }
   // ---------- compound: the server room sits inside a building in a walled yard ----------
@@ -2545,6 +2570,11 @@ const scene3 = (() => {
     g.fillText(S.company.toUpperCase(), W/2, 112);
     g.font = '22px sans-serif'; g.fillText(`${(S.commission*100).toFixed(0)}% commission · ${S.rep.toFixed(0)} rep`, W/2, 160);
     props.bbTex.needsUpdate = true;
+  }
+  function drawAds(){
+    const P = props; if (!P.adBoards) return;
+    const list = adList(), n = P.adBoards.length;
+    P.adBoards.forEach((b, k) => { const ad = list[(adsState.rot * n + k) % list.length]; b.ad = ad; paintAd(b.cv, ad); b.tx.needsUpdate = true; });
   }
   function syncProps(redrawBB=false){
     const P = props; if (!P.ups) return;
@@ -2914,7 +2944,9 @@ const scene3 = (() => {
   function pick(x, y){
     const r = canvas.getBoundingClientRect();
     ray.setFromCamera(new THREE.Vector2((x-r.left)/r.width*2-1, -(y-r.top)/r.height*2+1), camera);
-    const hits = ray.intersectObjects(racks.map(r => r.g.userData.body), false);
+    const boards = (props.adBoards || []).map(b => b.board);
+    const hits = ray.intersectObjects([...racks.map(r => r.g.userData.body), ...boards], false);
+    if (hits.length && hits[0].object.userData.adBoard !== undefined){ const b = props.adBoards[hits[0].object.userData.adBoard]; if (b && b.ad) adOpen(b.ad); return; }
     if (hits.length){ selected = hits[0].object.userData.rackIndex; tab = 'build'; }
     else selected = -1;
     render(true);
@@ -3079,7 +3111,7 @@ const scene3 = (() => {
 
   return {
     init(){ applyGfx(); buildRoom(); animate(); },
-    buildRoom, syncRacks, syncTechs, syncProps, releaseTech, removeRack, applyGfx, full, applyDecor,
+    buildRoom, syncRacks, syncTechs, syncProps, drawAds, releaseTech, removeRack, applyGfx, full, applyDecor,
     assign, spawnCEO, rivalVisits, whaleAngry, react, castStatus, CEO_CAST, TECH_CAST, NAMES,
     fx: {
       spark(i){ if (S.nodes[i]) emit(rackTop(i), 14, 0xffa030, 'spark'); },
@@ -3339,6 +3371,11 @@ async function secLoad(){
     if (!d.error) online.docket = d.data || [];
     if (r.error || !r.data) return;
     online.sec = r.data;
+    try { const b = await online.sb.rpc('my_bills');
+      if (!b.error && b.data){ const billed = +b.data.ads || 0, dl = billed - (+S.adsPaid || 0);
+        if (dl > 0){ let rest = dl; const a = Math.min(rest, S.coins); S.coins -= a; rest -= a; if (rest > 0) S.ownStake -= Math.min(rest, S.ownStake); log(`📺 Billboard: ${fmt(dl)} coins paid.`); }
+        else if (dl < 0){ S.coins += -dl; log(`📺 Billboard refund: ${fmt(-dl)} coins back.`, 'good'); }
+        if (dl){ S.adsPaid = billed; save(); } } } catch(e){}
     // the server already took these coins off the books; remove them from the save too
     const billed = +r.data.billed || 0, unpaid = billed - (+S.secPaid || 0);
     if (unpaid > 0){
@@ -3441,7 +3478,7 @@ function msgOpen(){
       <label class="desc"><input id="mf-pin" type="checkbox" style="width:auto"> Pin to the top</label>
       <div class="btns"><button class="btn sm" data-act="msgPost">Post</button><button class="btn sm ghost" data-act="msgAdmin">Cancel</button></div></div>` : '';
   showModal(`<h2>🔔 Messages</h2>
-    <div class="mtabs">${MSG_TABS.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-act="msgTab" data-arg="${k}">${l}</button>`).join('')}${online.isAdmin && !ui.msgForm ? '<button data-act="msgAdmin" style="color:var(--text)">📣 Post</button>' : ''}</div>
+    <div class="mtabs">${MSG_TABS.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-act="msgTab" data-arg="${k}">${l}</button>`).join('')}${online.isAdmin && !ui.msgForm ? '<button data-act="msgAdmin" style="color:var(--text)">📣 Post</button><button data-act="adAdmin" style="color:var(--text)">📺 Review ads</button>' : ''}</div>
     ${form}
     <div class="mlist">${list.length ? list.map(item).join('') : `<div class="note">${online.sb ? 'No messages here yet.' : 'Messages need the online game.'}</div>`}</div>
     <div class="btns"><button class="btn ghost" data-act="closeModal">Close</button></div>`);
@@ -3466,6 +3503,164 @@ async function msgDel(id){
   } catch(e){}
 }
 setTimeout(() => msgLoad(true), 4000); setInterval(() => msgLoad(), 60_000);
+
+/* =========================================================
+   BILLBOARDS: players rent ad space shown on 3 billboards around every company's site.
+   6 slots across the game; ads rotate every 20 seconds. Booking, prices, review and refunds run on the server.
+   ========================================================= */
+const HOUSE_ADS = [
+  { house:true, title:'Validator Tycoon', tagline:'Run your own PulseChain validator company', link:'https://validatortycoon.xyz', color:'#ff3cac' },
+  { house:true, slot:true, title:'Your ad here', tagline:'Rent this billboard from the Company tab', link:'', color:'#ffb020' },
+  { house:true, title:'Follow @ValidatorTycoon', tagline:'News, seasons and updates on X', link:'https://x.com/ValidatorTycoon', color:'#2b86c5' },
+];
+function adList(){
+  const live = adsState.live.filter(a => !a.ends_at || new Date(a.ends_at) > new Date());
+  const slots = (adsState.quote && adsState.quote.slots) || 6, list = live.slice();
+  if (live.length < slots) list.push(HOUSE_ADS[1]);
+  for (const h of [HOUSE_ADS[0], HOUSE_ADS[2]]) if (list.length < 3) list.push(h);
+  return list;
+}
+const adImgUrl = p => `${CLOUD.url}/storage/v1/object/public/ads/${p}`;
+function adImage(path){
+  let im = adsState.imgs.get(path);
+  if (!im){ im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => { try { scene3.drawAds(); } catch(e){} }; im.src = adImgUrl(path); adsState.imgs.set(path, im); }
+  return im;
+}
+const adDomain = l => { try { return new URL(l).hostname.replace(/^www\./, ''); } catch(e){ return ''; } };
+function drawCover(g, im, W, H){ const r = Math.max(W/im.naturalWidth, H/im.naturalHeight), w = im.naturalWidth*r, h = im.naturalHeight*r; g.drawImage(im, (W-w)/2, (H-h)/2, w, h); }
+function fitText(g, txt, max, size, weight){ let fs = size; g.font = `${weight} ${fs}px sans-serif`; while (g.measureText(txt).width > max && fs > 16){ fs -= 2; g.font = `${weight} ${fs}px sans-serif`; } return fs; }
+function paintAd(cv, ad){
+  const g = cv.getContext('2d'), W = cv.width, H = cv.height, col = /^#[0-9a-f]{6}$/i.test(ad.color || '') ? ad.color : '#ff3cac';
+  const im = ad.previewImg || (ad.image_path ? adImage(ad.image_path) : null), pic = im && (im.width || (im.complete && im.naturalWidth));
+  g.save(); g.clearRect(0, 0, W, H); g.fillStyle = '#0b0d14'; g.fillRect(0, 0, W, H);
+  if (pic){ if (im.naturalWidth) drawCover(g, im, W, H); else g.drawImage(im, 0, 0, W, H);
+    const gr = g.createLinearGradient(0, H*0.5, 0, H); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,.85)'); g.fillStyle = gr; g.fillRect(0, H*0.5, W, H*0.5);
+    g.fillStyle = col; g.fillRect(0, H - 10, W, 10);
+    g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.fillStyle = '#fff'; fitText(g, ad.title, W - 80, 64, 'bold'); g.fillText(ad.title, 40, ad.tagline ? H - 78 : H - 40);
+    if (ad.tagline){ g.fillStyle = 'rgba(255,255,255,.85)'; fitText(g, ad.tagline, W - 80, 32, '500'); g.fillText(ad.tagline, 40, H - 34); }
+  } else {
+    const gr = g.createLinearGradient(0, 0, W, H); gr.addColorStop(0, col); gr.addColorStop(1, '#14101f'); g.fillStyle = gr; g.fillRect(0, 0, W, H);
+    g.globalAlpha = 0.12; g.fillStyle = '#fff'; for (let i = -H; i < W; i += 60){ g.beginPath(); g.moveTo(i, H); g.lineTo(i + H, 0); g.lineTo(i + H + 22, 0); g.lineTo(i + 22, H); g.fill(); } g.globalAlpha = 1;
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.shadowColor = 'rgba(0,0,0,.5)'; g.shadowBlur = 12; g.fillStyle = '#fff';
+    fitText(g, ad.title, W - 100, 96, 'bold'); g.fillText(ad.title, W/2, ad.tagline ? H*0.42 : H/2);
+    if (ad.tagline){ fitText(g, ad.tagline, W - 120, 38, '500'); g.fillText(ad.tagline, W/2, H*0.72); }
+    g.shadowBlur = 0;
+  }
+  const tag = ad.house ? (ad.slot ? 'AD SPACE' : 'VALIDATOR TYCOON') : `AD · ${(ad.company || '').toUpperCase()}`.slice(0, 34);
+  g.font = 'bold 22px sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle'; const tw = g.measureText(tag).width;
+  g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect(18, 18, tw + 24, 36); g.fillStyle = '#fff'; g.fillText(tag, 30, 37);
+  if (ad.link){ const dm = adDomain(ad.link); g.font = '20px sans-serif'; const dw = g.measureText(dm + ' ↗').width; g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect(W - dw - 42, 18, dw + 24, 36); g.fillStyle = '#fff'; g.fillText(dm + ' ↗', W - dw - 30, 37); }
+  g.restore();
+}
+async function adsLoad(force){
+  if (!online.sb || adsState.busy || (!force && Date.now() - adsState.at < 120_000)) return;
+  adsState.busy = true;
+  try {
+    const [l, q] = await Promise.all([
+      online.sb.from('ads').select('id,player_id,company,title,tagline,link,image_path,color,status,plan,price,starts_at,ends_at,clicks,review_note,created_at').order('created_at', { ascending:false }).limit(80),
+      online.sb.rpc('ad_quote')]);
+    if (!q.error) adsState.quote = q.data;
+    if (!l.error){ const rows = l.data || [], me = online.user && online.user.id;
+      const before = adsState.live.map(a => a.id).join();
+      adsState.live = rows.filter(a => a.status === 'live').sort((a, b) => new Date(a.starts_at) - new Date(b.starts_at));
+      adsState.mine = me ? rows.filter(a => a.player_id === me).slice(0, 6) : [];
+      adsState.at = Date.now();
+      if (before !== adsState.live.map(a => a.id).join()) try { scene3.drawAds(); } catch(e){}
+    }
+  } catch(e){}
+  adsState.busy = false;
+}
+setTimeout(() => adsLoad(true), 3000); setInterval(() => adsLoad(), 60_000);
+setInterval(() => { if (adList().length > 3 && !document.hidden){ adsState.rot++; try { scene3.drawAds(); } catch(e){} } }, 20_000);
+function adOpen(ad){
+  if (ad.slot){ showModal(`<h2>📺 This billboard is for rent</h2><p>Put your project on billboards at every company's site. Players can click through to your link.</p>
+    <div class="btns"><button class="btn" data-act="adBook">Book a billboard</button><button class="btn ghost" data-act="closeModal">Close</button></div>`); return; }
+  const dm = adDomain(ad.link);
+  showModal(`<h2>📺 ${esc(ad.title)}</h2>
+    ${ad.image_path ? `<img src="${esc(adImgUrl(ad.image_path))}" alt="" style="width:100%;border-radius:8px;margin:4px 0">` : ''}
+    ${ad.tagline ? `<p>${esc(ad.tagline)}</p>` : ''}
+    <p class="note">${ad.house ? 'From the Validator Tycoon team.' : `Paid ad from <b>${esc(ad.company || 'a company')}</b>, reviewed before it went live. Always check where a link goes before you connect a wallet or sign anything.`}</p>
+    <div class="btns">${dm ? `<a class="btn" href="${esc(ad.link)}" target="_blank" rel="noopener noreferrer nofollow" data-adclick="${esc(ad.id || '')}">Visit ${esc(dm)} ↗</a>` : ''}<button class="btn ghost" data-act="closeModal">Close</button></div>`);
+}
+const AD_STATUS = { pending:'⏳ Waiting for review', queued:'🕒 Approved, in the queue', live:'🟢 Live', ended:'Ended', rejected:'❌ Rejected (refunded)', cancelled:'Cancelled' };
+function adsSection(){
+  if (!online.sb) return '';
+  const q = adsState.quote, mine = adsState.mine;
+  return `<div class="sec"><h3>📺 Billboards</h3>
+    <div class="card"><div class="desc">Rent one of ${q ? q.slots : 6} billboard slots. Live ads rotate on 3 billboards around every company's site, 20 seconds at a time, and players can click through to your link. Prices rise as more slots get booked.</div>
+      ${q ? `<div class="kv"><span>Slots in use</span><span>${q.live}/${q.slots}${q.queued ? ` · ${q.queued} queued` : ''}</span></div>
+      <div class="kv"><span>1 day</span><span>${fmt(+q.day)} coins</span></div><div class="kv"><span>1 week</span><span>${fmt(+q.week)} coins</span></div>` : ''}
+      <div class="btns"><button class="btn sm" data-act="adBook">Book a billboard</button></div></div>
+    ${mine.map(a => `<div class="card"><div class="row"><div class="name">${esc(a.title)}</div><span class="tag">${AD_STATUS[a.status] || a.status}</span></div>
+      <div class="desc">${a.plan === 'week' ? '1 week' : '1 day'} · ${fmt(+a.price)} coins · ${a.clicks} clicks${a.status === 'live' && a.ends_at ? ` · ends ${new Date(a.ends_at).toLocaleString()}` : ''}</div>
+      ${a.review_note ? `<div class="desc">Note: ${esc(a.review_note)}</div>` : ''}</div>`).join('')}
+  </div>`;
+}
+function adBookOpen(){
+  const q = adsState.quote;
+  if (!online.user || online.user.is_anonymous) return log('📺 Billboards need a wallet sign-in. Connect your wallet first.', 'warn');
+  if (!q) { adsLoad(true); return log('📺 Loading billboard prices, try again in a moment.', 'warn'); }
+  ui.adBlob = null; ui.adPrevImg = null;
+  showModal(`<h2>📺 Book a billboard</h2>
+    <canvas id="ad-prev" width="1024" height="384" style="width:100%;border-radius:8px;background:#000"></canvas>
+    <div class="mform">
+      <input id="ad-title" type="text" maxlength="40" placeholder="Headline (up to 40 characters)">
+      <input id="ad-tag" type="text" maxlength="80" placeholder="Tagline (optional)">
+      <input id="ad-link" type="text" maxlength="300" placeholder="Link: https://your-site or https://x.com/you">
+      <label class="desc">Colour <input id="ad-color" type="color" value="#ff3cac" style="width:64px;vertical-align:middle"></label>
+      <label class="desc">Picture (optional, PNG/JPG/WebP, cropped to 1024×384) <input id="ad-img" type="file" accept="image/png,image/jpeg,image/webp"></label>
+      <select id="ad-plan"><option value="day">1 day · ${fmt(+q.day)} coins</option><option value="week">1 week · ${fmt(+q.week)} coins</option></select>
+    </div>
+    <p class="note">Every ad is reviewed before it goes live, and its time starts when it does. Rejected ads get a full refund. No scams, wallet drainers, impersonation, adult or hateful content; live ads that break the rules are taken down without a refund. Coins spent on billboards are used up. Up to ${q.per_player} ads per company at a time.</p>
+    <div class="btns"><button class="btn" data-act="adBuy">Pay and submit</button><button class="btn ghost" data-act="closeModal">Cancel</button></div>`);
+  adPreview();
+}
+function adPreview(){
+  const cv = document.getElementById('ad-prev'); if (!cv) return;
+  const v = id => (document.getElementById(id) || {}).value || '';
+  paintAd(cv, { title:v('ad-title') || 'Your headline', tagline:v('ad-tag'), color:v('ad-color'), link:v('ad-link'), company:S.company, previewImg:ui.adPrevImg });
+}
+function adPickImage(file){
+  if (!/^image\/(png|jpeg|webp)$/.test(file.type)) return log('📺 Use a PNG, JPG or WebP picture.', 'warn');
+  const url = URL.createObjectURL(file), im = new Image();
+  im.onload = () => { const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 384; drawCover(cv.getContext('2d'), im, 1024, 384); URL.revokeObjectURL(url);
+    ui.adPrevImg = cv; adPreview(); cv.toBlob(b => { ui.adBlob = b; }, 'image/jpeg', 0.85); };
+  im.onerror = () => { URL.revokeObjectURL(url); log('📺 That picture could not be read.', 'warn'); };
+  im.src = url;
+}
+async function adBuy(){
+  const v = id => ((document.getElementById(id) || {}).value || '').trim();
+  const title = v('ad-title'), link = v('ad-link'), plan = v('ad-plan') || 'day', q = adsState.quote;
+  if (!title) return log('📺 Add a headline first.', 'warn');
+  if (!/^https:\/\/[^\s/$.?#][^\s]*$/.test(link)) return log('📺 The link must start with https://', 'warn');
+  if (q && S.coins + S.ownStake < +q[plan]) return log(`📺 You need ${fmt(+q[plan])} coins for that.`, 'warn');
+  let path = null;
+  if (ui.adBlob){ path = `${online.user.id}/${Date.now()}.jpg`;
+    const up = await online.sb.storage.from('ads').upload(path, ui.adBlob, { contentType:'image/jpeg', upsert:false });
+    if (up.error) return log(`📺 Picture upload failed: ${up.error.message}`, 'bad'); }
+  closeModal();
+  const ok = await cloudCall('Booking a billboard', () => online.sb.rpc('ad_buy', { p_plan:plan, p_title:title, p_tagline:v('ad-tag'), p_link:link, p_image:path, p_color:v('ad-color') || '#ff3cac' }));
+  if (ok){ ui.adBlob = null; ui.adPrevImg = null; log('📺 Billboard booked. It goes live after review.', 'good'); await adsLoad(true); msgLoad(true); render(true); }
+}
+async function adAdminOpen(){
+  const r = await online.sb.rpc('admin_ads'); const list = (!r.error && r.data) || [];
+  adsState.admin = list;
+  const row = a => `<div class="msg ${a.status === 'pending' ? 'new' : ''}"><div class="mt"><span>${esc(a.title)}</span><small>${AD_STATUS[a.status] || a.status} · ${esc(a.company || '')}</small></div>
+    ${a.image_path ? `<img src="${esc(adImgUrl(a.image_path))}" alt="" style="width:100%;border-radius:6px;margin-top:6px">` : ''}
+    <div class="mb">${esc(a.tagline || '')}\nLink: ${esc(a.link)}\n${a.plan === 'week' ? '1 week' : '1 day'} · ${fmt(+a.price)} coins${a.clicks ? ` · ${a.clicks} clicks` : ''}</div>
+    <input id="ad-note-${a.id}" type="text" maxlength="200" placeholder="Note to the company (optional)" style="width:100%;margin-top:6px">
+    <div class="btns">${a.status === 'pending' ? `<button class="btn sm" data-act="adReview" data-arg="${a.id}:1">Approve</button><button class="btn sm danger" data-act="adReview" data-arg="${a.id}:0">Reject + refund</button>`
+      : `<button class="btn sm danger" data-act="adReview" data-arg="${a.id}:0">${a.status === 'live' ? 'Take down (no refund)' : 'Reject + refund'}</button>`}</div></div>`;
+  showModal(`<h2>📺 Billboard review</h2><div class="mlist">${list.length ? list.map(row).join('') : '<div class="note">Nothing waiting for review.</div>'}</div>
+    <div class="btns"><button class="btn ghost" data-act="msgs">Back to messages</button></div>`);
+}
+async function adReview(id, ok){
+  const note = ((document.getElementById('ad-note-' + id) || {}).value || '').trim() || null;
+  const r = await online.sb.rpc('admin_ad_review', { p_id:id, p_ok:ok, p_note:note });
+  if (r.error || (r.data && r.data.ok === false)) log(`📺 ${(r.error && r.error.message) || r.data.reason}`, 'bad');
+  else log(ok ? '📺 Ad approved.' : '📺 Ad removed.', 'good');
+  await adsLoad(true); adAdminOpen();
+}
 function inviteSection(){
   if (!online.sb || !online.user) return '';
   if (online.user.is_anonymous) return `<div class="sec"><h3>🤝 Invite friends</h3><div class="card"><div class="desc">Sign in with a wallet to get your own invite link. Friends who join through it go straight into your guild and boost your weekly prize score.</div></div></div>`;
