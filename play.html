@@ -2363,6 +2363,7 @@ const scene3 = (() => {
     row(yz0 + 1.4, yz1 - 4.2, 3.8, 0.4, z => addBoard(yx0 + 0.3, -0.2, z, Math.PI/2, 3.8, 2.2));          // left yard wall
     row(-d/2 + 0.4, d/2 - 2.4, 2.8, 0.3, z => addBoard(-w/2 - 0.15, 3.5, z, Math.PI/2, 2.8, 0.2));       // on top of the neon sign wall
     row(yx0 + 0.6, gx0 - 3.3, 3.4, 0.4, x => addBoard(x, -0.2, yz1 + 0.3, 0, 3.4, 1.5));                 // front wall, facing the road
+    row(-w/4 + 1.5, w/2 + 6.1, 3.8, 0.4, x => addBoard(x, -0.2, yz0 + 0.3, 0, 3.8, 2.2));               // back yard wall, right of the marketing billboard
     drawAds();
     syncProps(true);
   }
@@ -3612,7 +3613,7 @@ function adsSection(){
   if (!online.sb) return '';
   const q = adsState.quote, mine = adsState.mine;
   return `<div class="sec"><h3>📺 Billboards</h3>
-    <div class="card"><div class="desc">Rent one of ${q ? q.slots : 6} billboard slots. Live ads rotate across the billboards around every company's site (6 to 16 per site, more on bigger sites), 20 seconds at a time, and players can click through to your link. Prices rise as more slots get booked.</div>
+    <div class="card"><div class="desc">Rent one of ${q ? q.slots : 6} billboard slots. Live ads rotate across the billboards around every company's site (8 to 21 per site, more on bigger sites), 20 seconds at a time, and players can click through to your link. Prices rise as more slots get booked.</div>
       ${q ? `<div class="kv"><span>Slots in use</span><span>${q.live}/${q.slots}${q.queued ? ` · ${q.queued} queued` : ''}</span></div>
       <div class="kv"><span>1 day</span><span>${fmt(+q.day)} coins</span></div><div class="kv"><span>1 week</span><span>${fmt(+q.week)} coins</span></div>` : ''}
       <div class="btns"><button class="btn sm" data-act="adBook">Book a billboard</button></div></div>
