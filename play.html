@@ -303,7 +303,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>'
 function freshState(keep = {}){
   return {
     v:1, company: keep.company || 'My Staking Co.',
-    coins:1_500_000, ownStake:0, deleg:0, whaleStake:0, secPaid:keep.secPaid || 0, adsPaid:keep.adsPaid || 0,
+    coins:1_500_000, ownStake:0, deleg:0, whaleStake:0, secPaid:keep.secPaid || 0, adsPaid:keep.adsPaid || 0, creditsGot:keep.creditsGot || 0, feesPaid:keep.feesPaid || 0, spentTotal:keep.spentTotal || 0,
     nodes:[{ type:0, status:'ok', hot:false, repairT:0 }],
     era:0, commission:0.10, rep:50, marketing:0, cooling:0, techs:0,
     ups:false, upsCharge:30, generator:false, solar:false, backup4g:false, satellite:false,
@@ -597,7 +597,7 @@ function tick(){
 /* =========================================================
    ACTIONS
    ========================================================= */
-function spend(c){ if (S.coins < c) return false; S.coins -= c; return true; }
+function spend(c, shop=true){ if (S.coins < c) return false; S.coins -= c; if (shop) S.spentTotal = (S.spentTotal || 0) + c; return true; }
 const actions = {
   tab(a){ tab = a; render(true); },
   speed(a){ setSpeed(+a ? 1 : 0); },   // one speed for everyone: 1 block per second (or paused)
@@ -617,9 +617,9 @@ const actions = {
   whaleYes(){ if (!S.pendingWhale) return closeModal(); if (capacity()-totalStake() < 2*VSTAKE){ log('Not enough free validator slots for the whale.', 'bad'); delete S.pendingWhale; return closeModal(); } S.whaleStake = 2*VSTAKE; S.ev.whale = {until:S.block+150, down:0, total:0}; delete S.pendingWhale; log('🐋 Whale accepted! Keep downtime under 2% for 150 blocks.', 'warn'); closeModal(); },
   whaleNo(){ delete S.pendingWhale; closeModal(); log('You turned the whale down.'); },
   fork(){ showModal(`<h2>Hard Fork?</h2><p>Fork the network and start a new world. You lose your coins, stake, hardware and room.</p><p>You keep your badges and gain <b>${forkGain()}</b> fork point(s). Each point gives +25% to all rewards, forever. You'll have ${S.forkPoints+forkGain()} in total.</p><div class="btns"><button class="btn" data-act="forkYes">Fork it</button><button class="btn ghost" data-act="closeModal">Not yet</button></div>`); },
-  forkYes(){ const g = forkGain(); if (g<=0) return closeModal(); const keep = { company:S.company, ceo:S.ceo, ceoFree:S.ceoFree, gplsItems:S.gplsItems, gplsCredited:S.gplsCredited, boostUntil:S.boostUntil, decor:S.decor, decorOwned:S.decorOwned, city:S.city, world:S.world, guildId:(S.guildId==='g_me'?'g_me':null), forkPoints:S.forkPoints+g, forks:S.forks+1, secPaid:S.secPaid || 0, adsPaid:S.adsPaid || 0, badges:S.badges, season:S.season, lowGfx:S.lowGfx, seenHelp:true }; S = freshState(keep); ensureWorld(); S.badges.forked = true; closeModal(); selected=-1; scene3.full(); log(`🍴 Hard Fork complete. ${S.forkPoints} fork points: ×${forkMult().toFixed(2)} rewards.`, 'good'); save(); render(true); },
+  forkYes(){ const g = forkGain(); if (g<=0) return closeModal(); const keep = { company:S.company, ceo:S.ceo, ceoFree:S.ceoFree, gplsItems:S.gplsItems, gplsCredited:S.gplsCredited, boostUntil:S.boostUntil, decor:S.decor, decorOwned:S.decorOwned, city:S.city, world:S.world, guildId:(S.guildId==='g_me'?'g_me':null), forkPoints:S.forkPoints+g, forks:S.forks+1, secPaid:S.secPaid || 0, adsPaid:S.adsPaid || 0, creditsGot:S.creditsGot || 0, feesPaid:S.feesPaid || 0, spentTotal:S.spentTotal || 0, badges:S.badges, season:S.season, lowGfx:S.lowGfx, seenHelp:true }; S = freshState(keep); ensureWorld(); S.badges.forked = true; closeModal(); selected=-1; scene3.full(); log(`🍴 Hard Fork complete. ${S.forkPoints} fork points: ×${forkMult().toFixed(2)} rewards.`, 'good'); save(); render(true); },
   reset(){ showModal(`<h2>Reset everything?</h2><p>This wipes your save in this browser, including badges and fork points.</p><div class="btns"><button class="btn danger" data-act="resetYes">Wipe save</button><button class="btn ghost" data-act="closeModal">Cancel</button></div>`); },
-  resetYes(){ try{ localStorage.removeItem(SAVE_KEY);}catch(e){} S = freshState({seenHelp:true, secPaid:S.secPaid || 0, adsPaid:S.adsPaid || 0}); ensureWorld(); closeModal(); selected=-1; scene3.full(); render(true); },
+  resetYes(){ try{ localStorage.removeItem(SAVE_KEY);}catch(e){} S = freshState({seenHelp:true, secPaid:S.secPaid || 0, adsPaid:S.adsPaid || 0, creditsGot:S.creditsGot || 0, feesPaid:S.feesPaid || 0, spentTotal:S.spentTotal || 0}); ensureWorld(); closeModal(); selected=-1; scene3.full(); render(true); },
   world(){ if (!S.city){ tab = 'network'; log('🌍 Pick your city in the Network tab to appear on the map.', 'warn'); } globe.open(); },
   worldClose(){ globe.close(); },
   worldFocus(a){ globe.open(); globe.focus(a); globe.showCard(a); },
@@ -630,8 +630,8 @@ const actions = {
   endVisit(){ endVisit(); },
   visitStake(a){ endVisit(); actions.sel(a); },
   sel(a){ ui.sel = a || null; tab = 'network'; pbody.scrollTop = 0; if (a) globe.focus(a); globe.refresh(); },
-  async del(a){ const [id, p] = a.split('|'); const c = company(id); const x = Math.floor(S.coins*(+p)); if (!c || x <= 0) return;
-    if (c.real){ if (!await cloudCall('Staking', () => online.sb.rpc('delegate', { p_company:c.uid, p_amount:x }))) return; S.coins -= x; log(`🤝 Staked ${fmt(x)} with ${c.name} (${c.city}), a real player.`, 'good'); render(true); return; }
+  async del(a){ const [id, p] = a.split('|'); const c = company(id); const x = Math.floor(S.coins*(+p) / (c && c.real ? 1.01 : 1)); if (!c || x <= 0) return;
+    if (c.real){ if (!await cloudCall('Staking', () => online.sb.rpc('delegate', { p_company:c.uid, p_amount:x }))) return; S.coins -= x; log(`🤝 Staked ${fmt(x)} with ${c.name} (${c.city}), a real player. A 1% staking fee went to the game treasury.`, 'good'); render(true); return; }
     S.coins -= x; NET.delegate(id, x); log(`🤝 Staked ${fmt(x)} with ${c.name} (${c.city}).`); globe.refresh(); },
   async undel(a){ const [id, p] = a.split('|'); const amt = Math.floor((S.dels[id]||0)*(+p)); if (amt <= 0) return;
     if (isReal(id)){ const c = company(id); if (!await cloudCall('Unstaking', () => online.sb.rpc('undelegate', { p_company:id.slice(2), p_amount:amt }))) return;
@@ -678,9 +678,9 @@ const actions = {
       let gid = null;
       const ok = await cloudCall('Founding the guild', async () => { const r = await online.sb.from('guilds').insert({ name, owner_id:uid(), color:0xff3cac, fee:0.05 }).select('id').single();
         if (r.error) return r; gid = r.data.id; return online.sb.from('guild_members').insert({ guild_id:gid, player_id:uid(), stake:0 }); });
-      if (!ok) return; spend(GUILD_FOUND_COST); ui.gname = '';
+      if (!ok) return; spend(GUILD_FOUND_COST, false); ui.gname = '';
       log(`🛡️ You founded ${name}! Real players can now find it and join.`, 'good'); globe.refresh(); render(true); return; }
-    if (!spend(GUILD_FOUND_COST)) return; NET.foundGuild(name); log(`🛡️ You founded ${name}! Companies will start joining.`, 'good'); globe.refresh(); },
+    if (!spend(GUILD_FOUND_COST, false)) return; NET.foundGuild(name); log(`🛡️ You founded ${name}! Companies will start joining.`, 'good'); globe.refresh(); },
   authWallet(id){ signInWallet(id); }, authGuest(){ authDo('guest'); },
   async refCopy(){ const u = refLink(); if (!u) return; try { await navigator.clipboard.writeText(u); log('🔗 Invite link copied.', 'good'); } catch(e){ prompt('Copy your invite link:', u); } },
   async refShare(){ const u = refLink(); if (!u) return; try { await navigator.share({ title:'Validator Tycoon', text:`Run a PulseChain validator company with me in Validator Tycoon. Join my guild:`, url:u }); } catch(e){} },
@@ -2026,7 +2026,7 @@ function tabCompany(){
   const gl = NET.guilds().slice().sort((a,b)=>guildTotal(b)-guildTotal(a)).slice(0,8).map((g,i)=>`<div class="lb ${S.guildId===g.id?'me':''}"><span>#${i+1} <span style="color:#${g.color.toString(16).padStart(6,'0')}">●</span> ${esc(g.name)}</span><span class="mono">${guildVals(g)} val · ${fmt(guildTotal(g))}</span></div>`).join('');
   const g = forkGain();
   return `${accountSection()}${gplsSection()}${mainnetSection()}<div class="sec"><h3>Company name</h3><div style="display:flex;gap:8px;align-items:center"><input type="text" maxlength="28" id="coname" value="${esc(ui.nameDraft ?? S.company)}" data-input="name" style="flex:1;min-width:0" aria-label="Company name"><button class="btn sm" data-act="saveName">Save</button></div><div class="desc" id="name_msg" style="margin-top:6px;color:${ui.nameMsg && ui.nameMsg.ok ? 'var(--good)' : 'var(--bad)'}">${ui.nameMsg && Date.now() < ui.nameMsg.until ? esc(ui.nameMsg.t) : ''}</div></div>
-  ${secSection()}${rankedSection()}${earnSection()}${inviteSection()}${adsSection()}${ceoSection()}
+  ${secSection()}${rankedSection()}${earnSection()}${inviteSection()}${treasurySection()}${adsSection()}${ceoSection()}
   <div class="sec"><h3>Practice season ${S.season} leaderboard · ends in ${S.seasonEnd - S.block} blocks</h3><div class="card">${lb}</div><div class="note">You're #${myRank+1} of ${full.length}. Ranked by net worth. ${online.user ? 'Everyone here is a real player.' : 'Other companies are computer-run. Sign in to compete with real players.'}</div></div>
   <div class="sec"><h3>Guild leaderboard</h3><div class="card">${gl}</div></div>
   <div class="sec"><h3>Hard Fork</h3><div class="card">
@@ -2079,7 +2079,7 @@ function guildCard(g){
     ${eff < tot ? `<div class="kv"><span>Stake running validators</span><span>${fmt(eff)}</span></div>` : ''}
     <div class="bar"><i style="width:${(1 - next/VSTAKE)*100}%"></i></div><div class="desc">${fmt(next)} more pooled stake switches on guild validator #${vals+1}.</div>
     <div class="btns">${[0.25,0.5,1].map(p=>`<button class="btn sm" data-act="guildAdd" data-arg="${p}" ${S.coins<1?'disabled':''}>Add ${p*100}% of coins</button>`).join('')}</div>
-    <div class="btns">${S.guildStake>0?[0.5,1].map(p=>`<button class="btn sm ghost" data-act="guildOut" data-arg="${p}">Withdraw ${p*100}%</button>`).join(''):''}<button class="btn sm ghost" data-act="worldGuild">Show members on globe</button><button class="btn sm danger" data-act="leaveGuild">Leave guild</button></div>
+    <div class="btns">${S.guildStake>0?[0.5,1].map(p=>`<button class="btn sm ghost" data-act="guildOut" data-arg="${p}">Withdraw ${p*100}%</button>`).join('')+(g.real?'<span class="desc" style="align-self:center">1% exit fee to the game treasury</span>':''):''}<button class="btn sm ghost" data-act="worldGuild">Show members on globe</button><button class="btn sm danger" data-act="leaveGuild">Leave guild</button></div>
     <div class="desc" style="margin-top:8px">Members: ${m.slice(0,8).map(c=>`${esc(c.name)} ${FLAGS(c.cc)}`).join(', ')}${m.length>8?` and ${m.length-8} more`:''}</div>
     <div class="note" style="margin-top:6px">Every 32M of pooled stake runs one guild validator on members' nodes. Rewards are split by how much each member put in${g.founder==='me'?', and as founder you also collect the guild fee from everyone else\'s share':`, minus the ${(g.fee*100).toFixed(0)}% guild fee`}.</div>
   </div>`;
@@ -3401,7 +3401,13 @@ async function secLoad(){
       if (!b.error && b.data){ const billed = +b.data.ads || 0, dl = billed - (+S.adsPaid || 0);
         if (dl > 0){ let rest = dl; const a = Math.min(rest, S.coins); S.coins -= a; rest -= a; if (rest > 0) S.ownStake -= Math.min(rest, S.ownStake); log(`📺 Billboard: ${fmt(dl)} coins paid.`); }
         else if (dl < 0){ S.coins += -dl; log(`📺 Billboard refund: ${fmt(-dl)} coins back.`, 'good'); }
-        if (dl){ S.adsPaid = billed; save(); } } } catch(e){}
+        if (dl){ S.adsPaid = billed; save(); }
+        const fb = +b.data.fees || 0, df = fb - (+S.feesPaid || 0);
+        if (df > 0){ let rest = df; const a = Math.min(rest, S.coins); S.coins -= a; rest -= a; if (rest > 0) S.ownStake -= Math.min(rest, S.ownStake); S.feesThisSession = (S.feesThisSession || 0) + df; }
+        if (df){ S.feesPaid = fb; save(); }
+        const cr = +b.data.credits || 0, dc = cr - (+S.creditsGot || 0);
+        if (dc > 0){ S.coins += dc; log(`🏆 Treasury prize: +${fmt(dc)} coins added.`, 'good'); }
+        if (dc){ S.creditsGot = cr; save(); } } } catch(e){}
     // the server already took these coins off the books; remove them from the save too
     const billed = +r.data.billed || 0, unpaid = billed - (+S.secPaid || 0);
     if (unpaid > 0){
@@ -3548,6 +3554,28 @@ async function msgDel(id){
 }
 setTimeout(() => msgLoad(true), 4000); setInterval(() => msgLoad(), 60_000);
 
+
+/* =========================================================
+   GAME TREASURY: a public in-game coin ledger (separate from the on-chain GPLS treasury).
+   Filled by billboards, SEC fines and guild fees; pays the weekly coin prize to the top 10 growers.
+   ========================================================= */
+const T_SRC = { billboard:'📺 Billboards', billboard_refund:'📺 Billboard refunds', sec:'🏛️ SEC fines & fees', guild_founding:'🛡️ Guild founding fees', weekly_prize:'🏆 Weekly prize', seed:'🌱 Starting fund', adjustment:'Adjustment',
+  network_fee:'⛓️ Network fee', hard_fork:'🔱 Hard Fork share', stake_fee:'🤝 Staking-out fees', guild_exit_fee:'🚪 Guild exit fees', shop:'🛒 Shop share' };
+function treasurySection(){
+  const t = adsState.treasury; if (!online.sb || !t) return '';
+  const ins = Object.entries(t.in || {}).filter(([, v]) => +v).map(([k, v]) => `<div class="kv"><span>${T_SRC[k] || k}</span><span>${+v < 0 ? '−' : '+'}${fmt(Math.abs(+v))}</span></div>`).join('');
+  const recent = (t.recent || []).slice(0, 6).map(r => `<div class="lb"><span>${T_SRC[r.source] || r.source}${r.company ? ` · ${esc(r.company)}` : ''}</span><span class="mono" style="color:${+r.amount < 0 ? 'var(--bad)' : 'var(--good)'}">${+r.amount < 0 ? '−' : '+'}${fmt(Math.abs(+r.amount))}</span></div>`).join('');
+  return `<div class="sec"><h3>🏦 Game treasury</h3>
+    <div class="card"><div class="desc">The game's own coin reserve, open for everyone to see. Every Monday it pays <b>${+t.pct}%</b> of its coins (up to ${fmt(+t.max)}) to the week's 10 fastest-growing companies.</div>
+      ${t.rates ? `<div class="desc" style="margin-top:6px"><b>How it fills:</b> billboard rentals and SEC fines (all of it), guild founding fees, a ${+t.rates.network_fee}% network fee on validator earnings, ${+t.rates.stake_fee}% on coins staked with other companies, ${+t.rates.guild_exit_fee}% on coins taken out of a guild, ${+t.rates.shop}% of shop spending, and ${+t.rates.hard_fork}% of what a Hard Fork wipes out.</div>` : ''}
+      <div class="kv"><span>Balance</span><span><b>${fmt(Math.max(0, +t.balance))}</b> coins</span></div>
+      <div class="kv"><span>Next Monday's prize pot</span><span>${fmt(+t.next_prize)} coins</span></div>
+      ${ins}${+t.paid_out ? `<div class="kv"><span>🏆 Paid out in prizes</span><span>${fmt(+t.paid_out)}</span></div>` : ''}
+      ${S.feesThisSession ? `<div class="kv"><span>Fees you've paid this session</span><span>${fmt(S.feesThisSession)}</span></div>` : ''}
+      <div class="note" style="margin-top:6px">Same rules as the free weekly prize: wallet sign-in, account 7+ days old, 3 days played that week. The developers' company can't win. Prize coins are added to your coins and don't count as earnings on the leaderboard.</div></div>
+    ${recent ? `<div class="desc" style="margin:8px 0 2px;font-weight:600">Latest entries</div>${recent}` : ''}
+  </div>`;
+}
 /* =========================================================
    BILLBOARDS: players rent ad space shown on 3 billboards around every company's site.
    6 slots across the game; ads rotate every 20 seconds. Booking, prices, review and refunds run on the server.
@@ -3613,6 +3641,7 @@ async function adsLoad(force){
       online.sb.from('ads').select('id,player_id,company,title,tagline,link,image_path,color,status,plan,price,starts_at,ends_at,clicks,review_note,created_at').order('created_at', { ascending:false }).limit(80),
       online.sb.rpc('ad_quote')]);
     if (!q.error) adsState.quote = q.data;
+    try { const t = await online.sb.rpc('treasury_info'); if (!t.error) adsState.treasury = t.data; } catch(e){}
     if (!l.error){ const rows = l.data || [], me = online.user && online.user.id;
       const before = adsState.live.map(a => a.id).join();
       adsState.live = rows.filter(a => a.status === 'live').sort((a, b) => new Date(a.starts_at) - new Date(b.starts_at));
