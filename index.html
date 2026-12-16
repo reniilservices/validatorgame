@@ -243,6 +243,18 @@ input[type=range]::-moz-range-thumb{width:24px;height:24px;border:0;border-radiu
 .tier small{color:var(--dim)}
 @media (max-width:900px){ .realgrid{grid-template-columns:1fr} }
 
+/* billboards */
+.adgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:18px;margin-top:30px;text-align:left}
+.adcard{background:var(--card);border:1px solid var(--line);border-radius:18px;overflow:hidden;display:flex;flex-direction:column}
+.adcard .art{aspect-ratio:1024/384;position:relative;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:10px 16px;text-align:center;background-size:cover;background-position:center;overflow:hidden}
+.adcard .art.pic{justify-content:flex-end;align-items:flex-start;text-align:left}
+.adcard .art.pic::after{content:'';position:absolute;inset:45% 0 0;background:linear-gradient(transparent,rgba(0,0,0,.85))}
+.adcard .art b,.adcard .art span{position:relative;z-index:1;text-shadow:0 2px 10px rgba(0,0,0,.5)}
+.adcard .art b{font-size:21px;line-height:1.15}.adcard .art span{font-size:13px;opacity:.9;margin-top:3px}
+.adcard .tagl{position:absolute;top:8px;left:8px;z-index:2;font-size:10px;font-weight:700;letter-spacing:.08em;background:rgba(0,0,0,.6);padding:3px 7px;border-radius:5px}
+.adcard .meta{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 14px;font-size:13.5px;color:var(--dim)}
+.adcard .meta a{color:#fff;font-weight:600;text-decoration:none;white-space:nowrap}
+.adstats{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:22px}
 /* board */
 .board{margin-top:44px;background:var(--card);border:1px solid var(--line);border-radius:22px;overflow:hidden}
 .brow{display:grid;grid-template-columns:60px 1fr 160px;gap:10px;padding:15px 22px;border-bottom:1px solid var(--line);align-items:center;font-size:16px}
@@ -293,7 +305,7 @@ footer .small{width:100%;font-size:12.5px;opacity:.8}
 
 <nav id="nav"><div class="wrap">
   <a class="logo" href="#top"><img class="mark" src="/icons/icon-192.png?v=2" alt="" width="30" height="30">Validator Tycoon</a>
-  <div class="links"><a href="#trailer">Trailer</a><a href="#features">Features</a><a href="#ceos">CEOs</a><a href="#gpls">GPLS token</a><a href="#earn">Earn</a><a href="#leaderboard">Leaderboard</a><a href="#faq">FAQ</a></div>
+  <div class="links"><a href="#trailer">Trailer</a><a href="#features">Features</a><a href="#ceos">CEOs</a><a href="#gpls">GPLS token</a><a href="#earn">Earn</a><a href="#billboards">Billboards</a><a href="#leaderboard">Leaderboard</a><a href="#faq">FAQ</a></div>
   <a class="xlink" href="https://x.com/ValidatorTycoon" target="_blank" rel="noopener" aria-label="Follow Validator Tycoon on X"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg></a>
   <a class="btn primary sm play-link" href="play">▶ <span class="lg">Launch game</span><span class="sh">Play</span></a>
 </div></nav>
@@ -495,6 +507,21 @@ footer .small{width:100%;font-size:12.5px;opacity:.8}
   </div>
 </div></section>
 
+<section id="billboards" style="padding-top:40px"><div class="wrap center">
+  <div class="kicker rv">New · Billboards</div>
+  <h2 class="rv">Put your project on <span class="grad">every site.</span></h2>
+  <p class="lead rv">Every company's yard now has billboards: along the walls, beside its own lit-up company sign and facing the road. 8 in a back room, 22 on a campus. Rent a slot with in-game coins and your ad rotates across every site in the game, with a link players can click.</p>
+  <div class="earn" style="text-align:left">
+    <div class="ecard rv"><div class="ic">📺</div><b>Rent a slot</b><p>24 slots across the game. <b id="ad-day">50M</b> coins a day or <b id="ad-week">250M</b> a week, rising as more slots fill. Your time starts when the ad goes live.</p></div>
+    <div class="ecard rv"><div class="ic">🔁</div><b>Seen everywhere</b><p>Ads swap every 20 seconds on every board at every company's site, and a click opens your website or X page. You see your click count in the game.</p></div>
+    <div class="ecard rv"><div class="ic">🛡️</div><b>Reviewed first</b><p>Every ad is checked before it goes live. No scams, wallet drainers or impersonation. A rejected ad gets a full refund. Coins spent on billboards are used up.</p></div>
+  </div>
+  <div class="adstats rv"><div class="chip">📺 <b id="ad-live">0</b> live ads</div><div class="chip">🪧 <b id="ad-free">24</b> slots free</div></div>
+  <div class="adgrid" id="adgrid"></div>
+  <p class="rv" style="margin-top:22px"><a class="btn primary play-link" href="play">📺 Book a billboard in the game</a></p>
+  <p class="sub rv" style="color:var(--dim);font-size:13.5px;margin-top:8px">Company tab → Billboards. Needs a wallet sign-in. Ads are paid placements by players; always check a link before connecting a wallet.</p>
+</div></section>
+
 <section id="leaderboard" style="padding-top:40px"><div class="wrap center">
   <div class="kicker rv">Live from the game</div>
   <h2 class="rv">This season's <span class="grad">top companies.</span></h2>
@@ -516,6 +543,7 @@ footer .small{width:100%;font-size:12.5px;opacity:.8}
     <details class="rv"><summary>What is GPLS and where can I get it?</summary><p>GPLS is the game's token on PulseChain. It launches on Liberty Launch, where anyone can buy it with PLS from the same bonding curve. Once it graduates it trades on LibertySwap. The official contract address is <code style="word-break:break-all">0xe9cdc533173737c752effd7214f3c7f7ebca7707</code>. Never trust an address from anywhere else.</p></details>
     <details class="rv"><summary>Can I earn GPLS by playing?</summary><p>Yes, for free. Every week the 10 fastest-growing companies split a free prize, achievements pay one-time rewards, and each healthy real PulseChain validator you link earns a weekly reward. You qualify by staking at least 100 GPLS, or by having an account at least 7 days old and playing on 3 days that week. Rewards are paid every Monday from the rewards pool (20% of every GPLS purchase) and you claim them in the game. There are also optional ranked leagues (Bronze 1,000, Silver 8,000, Gold 32,000 GPLS), where every entry fee becomes prize money for that league's top 10.</p></details>
     <details class="rv"><summary>Can buying GPLS make me win?</summary><p>No. Weekly rankings count only coins you earn, checked by the server, so bought coins never help, and boosts are limited. Skill and good decisions decide the leaderboard.</p></details>
+    <details class="rv"><summary>How do billboards work?</summary><p>Every company's site has billboards in its yard: 8 in a back room, up to 22 on a campus. Players rent one of 24 game-wide slots with in-game coins (from 50M a day or 250M a week, rising with demand), and their ad rotates across every site with a clickable link. Every ad is reviewed before it goes live; rejected ads are refunded in full. Book from the Company tab in the game.</p></details>
     <details class="rv"><summary>Is this a real PulseChain validator?</summary><p>The game simulates running a validator company. It is not one, and in-game coins are fictional. If you run real validators, you can link them to your company for an in-game bonus.</p></details>
     <details class="rv"><summary>Is it affiliated with PulseChain?</summary><p>No. Validator Tycoon is an independent fan-made game and is not affiliated with PulseChain or its founders.</p></details>
   </div>
@@ -697,6 +725,34 @@ sb('world_companies?select=validators,city&limit=1000').then(rows => {
   $('#players').textContent = fmt(rows.length); $('#c-players').hidden = false;
   const v = rows.reduce((a, r) => a + (+r.validators || 0), 0); if (v){ $('#vals').textContent = fmt(v); $('#c-vals').hidden = false; }
 }).catch(() => {});
+// billboards: live ads and prices
+(function(){
+  const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const big = n => { n = +n || 0; return n >= 1e9 ? (n/1e9).toFixed(n >= 1e10 ? 0 : 1).replace(/\.0$/, '') + 'B' : n >= 1e6 ? Math.round(n/1e6) + 'M' : n.toLocaleString(); };
+  const dom = l => { try { return new URL(l).hostname.replace(/^www\./, ''); } catch(e){ return ''; } };
+  const col = c => /^#[0-9a-f]{6}$/i.test(c || '') ? c : '#ff3cac';
+  const card = a => { const pic = a.image_path ? `${SITE.sb}/storage/v1/object/public/ads/${encodeURI(a.image_path)}` : '', d = dom(a.link);
+    return `<div class="adcard rv in"><div class="art${pic ? ' pic' : ''}" style="${pic ? `background-image:url('${esc(pic)}')` : `background:linear-gradient(135deg,${col(a.color)},#14101f)`}">
+      <span class="tagl">${a.house ? (a.slot ? 'AD SPACE' : 'VALIDATOR TYCOON') : 'AD · ' + esc((a.company || '').toUpperCase())}</span><b>${esc(a.title)}</b>${a.tagline ? `<span>${esc(a.tagline)}</span>` : ''}</div>
+      <div class="meta"><span>${a.house ? (a.slot ? 'Free slot' : 'From the team') : `${a.clicks || 0} clicks${a.ends_at ? ' · until ' + new Date(a.ends_at).toLocaleDateString(undefined, { day:'numeric', month:'short' }) : ''}`}</span>
+      ${a.slot ? `<a href="play">Book it →</a>` : d ? `<a href="${esc(a.link)}" target="_blank" rel="noopener noreferrer nofollow">${esc(d)} ↗</a>` : ''}</div></div>`; };
+  Promise.all([
+    sb('ads?select=id,company,title,tagline,link,image_path,color,clicks,ends_at,starts_at&status=eq.live&order=starts_at.asc&limit=24').catch(() => []),
+    fetch(`${SITE.sb}/rest/v1/rpc/ad_quote`, { method:'POST', headers:{ apikey:SITE.key, Authorization:'Bearer ' + SITE.key, 'content-type':'application/json' }, body:'{}' }).then(r => r.ok ? r.json() : null).catch(() => null)
+  ]).then(([ads, q]) => {
+    ads = (ads || []).filter(a => !a.ends_at || new Date(a.ends_at) > new Date());
+    const slots = (q && q.slots) || 24;
+    if (q){ $('#ad-day').textContent = big(q.day); $('#ad-week').textContent = big(q.week); }
+    $('#ad-live').textContent = ads.length; $('#ad-free').textContent = Math.max(0, slots - ads.length - ((q && q.queued) || 0));
+    const fill = [];
+    if (ads.length < slots) fill.push({ house:true, slot:true, title:'Your ad here', tagline:'Rent this billboard in the game', color:'#ffb020' });
+    if (ads.length < 3) fill.push({ house:true, title:'Validator Tycoon', tagline:'Run your own PulseChain validator company', link:'https://validatortycoon.xyz', color:'#ff3cac' },
+                                   { house:true, title:'Follow @ValidatorTycoon', tagline:'News, seasons and updates on X', link:'https://x.com/ValidatorTycoon', color:'#2b86c5' });
+    $('#adgrid').innerHTML = ads.concat(fill).map(card).join('');
+    document.querySelectorAll('#adgrid a[href="play"]').forEach(a => { const pl = document.querySelector('.play-link'); if (pl) a.href = pl.href; });
+  });
+})();
+
 sb('leaderboard?select=rank,company_name,net_worth&order=net_worth.desc&limit=10').then(rows => {
   if (!rows || !rows.length) throw 0;
   $('#board').innerHTML = '<div class="brow h"><span>Rank</span><span style="text-align:left">Company</span><span class="v">Net worth</span></div>' +
