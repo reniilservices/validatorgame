@@ -3572,7 +3572,7 @@ function treasurySection(){
       <div class="kv"><span>Next Monday's prize pot</span><span>${fmt(+t.next_prize)} coins</span></div>
       ${ins}${+t.paid_out ? `<div class="kv"><span>🏆 Paid out in prizes</span><span>${fmt(+t.paid_out)}</span></div>` : ''}
       ${S.feesThisSession ? `<div class="kv"><span>Fees you've paid this session</span><span>${fmt(S.feesThisSession)}</span></div>` : ''}
-      <div class="note" style="margin-top:6px">Same rules as the free weekly prize: wallet sign-in, account 7+ days old, 3 days played that week. The developers' company can't win. Prize coins are added to your coins and don't count as earnings on the leaderboard.</div></div>
+      <div class="note" style="margin-top:6px">Same rules as the free weekly prize: wallet sign-in, account 7+ days old, 3 days played that week. Prize coins are added to your coins and don't count as earnings on the leaderboard.</div></div>
     ${recent ? `<div class="desc" style="margin:8px 0 2px;font-weight:600">Latest entries</div>${recent}` : ''}
   </div>`;
 }

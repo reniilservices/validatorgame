@@ -177,3 +177,5 @@ begin
       and not exists (select 1 from public.player_wallets x where x.player_id = p.id and c.admin_wallet is not null and lower(x.address) = lower(c.admin_wallet))');
   execute src;
 end $$;
+
+-- 026c (applied as treasury_admin_eligible): reverted 026b at the owner's request; every eligible company can win, including the admin wallet's
