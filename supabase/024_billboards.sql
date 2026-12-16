@@ -195,3 +195,7 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke all on function public.my_bills() from public, anon;
 grant execute on function public.my_bills() to authenticated;
+
+-- 024b (applied as billboard_slots_24): sites now hold 6-16 billboards, so the game has 24 ad slots
+update public.gpls_config set ads_slots = 24 where id = 1;
+alter table public.gpls_config alter column ads_slots set default 24;

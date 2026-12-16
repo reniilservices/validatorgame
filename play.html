@@ -2342,22 +2342,27 @@ const scene3 = (() => {
     P.bbBoard.position.y = 5.2; P.bb.add(P.bbBoard);
     for (const x of [-1.8, 1.8]){ const l = box(0.15, 4.3, 0.15, M(0x555555)); l.position.set(x, 2.15, -0.1); P.bb.add(l); }
     P.bb.position.set(-w/4, 0, -d/2 - 2.5); room.add(P.bb);
-    // ad billboards: 3 per site, in a straight row along the left yard wall, facing in like the neon sign
-    // (this side stays clear of the side panel and of the marketing billboard)
+    // ad billboards, in straight rows: along the left yard wall, on top of the building's left wall (the neon sign wall),
+    // and along the front wall facing the road. Bigger sites have room for more boards.
     P.adBoards = [];
-    const adZ0 = -d/2 - 3.4, adZ1 = d/2 + 3.6, adX = -w/2 - 4 + 0.3;
-    [0, 1, 2].map(k => [adX, adZ0 + (adZ1 - adZ0) * (k + 0.5) / 3]).forEach(([x, z], k) => {
-      const g = new THREE.Group(), cv = document.createElement('canvas'); cv.width = 1024; cv.height = 384;
+    const yx0 = -w/2 - 4, yz0 = -d/2 - 4.8, yz1 = d/2 + 9, gx0 = w/2 + 1.2;
+    const addBoard = (x, y, z, rotY, bw, legs) => {
+      const g = new THREE.Group(), bh = bw * 0.375, cv = document.createElement('canvas'); cv.width = 1024; cv.height = 384;
       const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 4;
       const frame = M(0x1b1d22, { metalness:0.5, roughness:0.5 });
-      const board = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.43, 0.12), [frame, frame, frame, frame, new THREE.MeshBasicMaterial({ map:tx }), frame]);
-      board.position.y = 2.75; board.userData.adBoard = k; board.castShadow = true; g.add(board);
-      for (const px of [-1.3, 1.3]) g.add(at(box(0.12, 2.1, 0.12, M(0x555a63, { metalness:0.6, roughness:0.4 })), px, 0.85, -0.08));
-      const glow = new THREE.Mesh(new THREE.BoxGeometry(3.86, 0.05, 0.05), new THREE.MeshBasicMaterial({ color:0xff3cac }));
-      glow.position.set(0, 2.0, 0.08); g.add(glow);
-      g.position.set(x, 0, z); g.rotation.y = Math.PI/2; room.add(g);
+      const board = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, 0.12), [frame, frame, frame, frame, new THREE.MeshBasicMaterial({ map:tx }), frame]);
+      board.position.y = legs + bh/2; board.userData.adBoard = P.adBoards.length; board.castShadow = true; g.add(board);
+      for (const px of [-bw*0.34, bw*0.34]) g.add(at(box(0.1, legs + 0.05, 0.1, M(0x555a63, { metalness:0.6, roughness:0.4 })), px, legs/2, -0.08));
+      const glow = new THREE.Mesh(new THREE.BoxGeometry(bw + 0.06, 0.05, 0.05), new THREE.MeshBasicMaterial({ color:0xff3cac }));
+      glow.position.set(0, legs - 0.03, 0.08); g.add(glow);
+      g.position.set(x, y, z); g.rotation.y = rotY; room.add(g);
       P.adBoards.push({ board, cv, tx, glow, ad:null });
-    });
+    };
+    const row = (a, b, bw, gap, place) => { const n = Math.max(0, Math.floor((b - a + gap) / (bw + gap))); const used = n*bw + (n - 1)*gap;
+      for (let k = 0; k < n; k++) place(a + (b - a - used)/2 + bw/2 + k*(bw + gap)); };
+    row(yz0 + 1.4, yz1 - 4.2, 3.8, 0.4, z => addBoard(yx0 + 0.3, -0.2, z, Math.PI/2, 3.8, 2.2));          // left yard wall
+    row(-d/2 + 0.4, d/2 - 2.4, 2.8, 0.3, z => addBoard(-w/2 - 0.15, 3.5, z, Math.PI/2, 2.8, 0.2));       // on top of the neon sign wall
+    row(yx0 + 0.6, gx0 - 3.3, 3.4, 0.4, x => addBoard(x, -0.2, yz1 + 0.3, 0, 3.4, 1.5));                 // front wall, facing the road
     drawAds();
     syncProps(true);
   }
@@ -3607,7 +3612,7 @@ function adsSection(){
   if (!online.sb) return '';
   const q = adsState.quote, mine = adsState.mine;
   return `<div class="sec"><h3>📺 Billboards</h3>
-    <div class="card"><div class="desc">Rent one of ${q ? q.slots : 6} billboard slots. Live ads rotate on 3 billboards around every company's site, 20 seconds at a time, and players can click through to your link. Prices rise as more slots get booked.</div>
+    <div class="card"><div class="desc">Rent one of ${q ? q.slots : 6} billboard slots. Live ads rotate across the billboards around every company's site (6 to 16 per site, more on bigger sites), 20 seconds at a time, and players can click through to your link. Prices rise as more slots get booked.</div>
       ${q ? `<div class="kv"><span>Slots in use</span><span>${q.live}/${q.slots}${q.queued ? ` · ${q.queued} queued` : ''}</span></div>
       <div class="kv"><span>1 day</span><span>${fmt(+q.day)} coins</span></div><div class="kv"><span>1 week</span><span>${fmt(+q.week)} coins</span></div>` : ''}
       <div class="btns"><button class="btn sm" data-act="adBook">Book a billboard</button></div></div>
