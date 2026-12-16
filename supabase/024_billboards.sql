@@ -199,3 +199,6 @@ grant execute on function public.my_bills() to authenticated;
 -- 024b (applied as billboard_slots_24): sites now hold 6-16 billboards, so the game has 24 ad slots
 update public.gpls_config set ads_slots = 24 where id = 1;
 alter table public.gpls_config alter column ads_slots set default 24;
+
+-- 024c (applied as ads_bucket_200kb): the game shrinks ad pictures to under 150 KB (WebP), so the bucket refuses anything over 200 KB
+update storage.buckets set file_size_limit = 204800, allowed_mime_types = array['image/webp','image/jpeg','image/png'] where id = 'ads';

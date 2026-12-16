@@ -3695,7 +3695,8 @@ function adBookOpen(){
       <input id="ad-tag" type="text" maxlength="80" placeholder="Tagline (optional)">
       <input id="ad-link" type="text" maxlength="300" placeholder="Link: https://your-site or https://x.com/you">
       <label class="desc">Colour <input id="ad-color" type="color" value="#ff3cac" style="width:64px;vertical-align:middle"></label>
-      <label class="desc">Picture (optional, PNG/JPG/WebP, cropped to 1024×384) <input id="ad-img" type="file" accept="image/png,image/jpeg,image/webp"></label>
+      <label class="desc">Picture (optional, PNG/JPG/WebP, cropped to 1024×384 and shrunk to under 150 KB) <input id="ad-img" type="file" accept="image/png,image/jpeg,image/webp"></label>
+      <div class="desc" id="ad-img-note"></div>
       <select id="ad-plan"><option value="day">1 day · ${fmt(+q.day)} coins</option><option value="week">1 week · ${fmt(+q.week)} coins</option></select>
     </div>
     <p class="note">Every ad is reviewed before it goes live, and its time starts when it does. Rejected ads get a full refund. No scams, wallet drainers, impersonation, adult or hateful content; live ads that break the rules are taken down without a refund. Coins spent on billboards are used up. Up to ${q.per_player} ads per company at a time.</p>
@@ -3710,11 +3711,29 @@ function adPreview(){
 function adPickImage(file){
   if (!/^image\/(png|jpeg|webp)$/.test(file.type)) return log('📺 Use a PNG, JPG or WebP picture.', 'warn');
   const url = URL.createObjectURL(file), im = new Image();
-  im.onload = () => { const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 384; drawCover(cv.getContext('2d'), im, 1024, 384); URL.revokeObjectURL(url);
-    ui.adPrevImg = cv; adPreview(); cv.toBlob(b => { ui.adBlob = b; }, 'image/jpeg', 0.85); };
+  im.onload = async () => { const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 384; drawCover(cv.getContext('2d'), im, 1024, 384); URL.revokeObjectURL(url);
+    ui.adPrevImg = cv; ui.adBlob = null; adPreview(); setAdImgNote('Shrinking picture…');
+    ui.adBlob = await adCompress(cv); setAdImgNote(ui.adBlob ? `Picture ready: ${Math.round(ui.adBlob.size/1024)} KB (from ${Math.round(file.size/1024)} KB)` : 'That picture could not be shrunk; try another.'); };
   im.onerror = () => { URL.revokeObjectURL(url); log('📺 That picture could not be read.', 'warn'); };
   im.src = url;
 }
+// shrink a billboard picture: WebP (or JPEG where WebP isn't supported), lowering quality and then size until it's under 150 KB
+const AD_MAX_BYTES = 150 * 1024;
+const toBlob = (cv, type, q) => new Promise(r => cv.toBlob(r, type, q));
+async function adCompress(src){
+  let cv = src;
+  for (const scale of [1, 0.75, 0.5]){
+    if (scale < 1){ cv = document.createElement('canvas'); cv.width = Math.round(1024*scale); cv.height = Math.round(384*scale);
+      const g = cv.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(src, 0, 0, cv.width, cv.height); }
+    for (const q of [0.82, 0.72, 0.62, 0.5]){
+      let b = await toBlob(cv, 'image/webp', q);
+      if (!b || b.type !== 'image/webp') b = await toBlob(cv, 'image/jpeg', q);
+      if (b && b.size <= AD_MAX_BYTES) return b;
+    }
+  }
+  return null;
+}
+const setAdImgNote = t => { const el = document.getElementById('ad-img-note'); if (el) el.textContent = t; };
 async function adBuy(){
   const v = id => ((document.getElementById(id) || {}).value || '').trim();
   const title = v('ad-title'), link = v('ad-link'), plan = v('ad-plan') || 'day', q = adsState.quote;
@@ -3722,8 +3741,9 @@ async function adBuy(){
   if (!/^https:\/\/[^\s/$.?#][^\s]*$/.test(link)) return log('📺 The link must start with https://', 'warn');
   if (q && S.coins + S.ownStake < +q[plan]) return log(`📺 You need ${fmt(+q[plan])} coins for that.`, 'warn');
   let path = null;
-  if (ui.adBlob){ path = `${online.user.id}/${Date.now()}.jpg`;
-    const up = await online.sb.storage.from('ads').upload(path, ui.adBlob, { contentType:'image/jpeg', upsert:false });
+  if (ui.adPrevImg && !ui.adBlob) return log('📺 Wait a moment: the picture is still being shrunk.', 'warn');
+  if (ui.adBlob){ const webp = ui.adBlob.type === 'image/webp'; path = `${online.user.id}/${Date.now()}.${webp ? 'webp' : 'jpg'}`;
+    const up = await online.sb.storage.from('ads').upload(path, ui.adBlob, { contentType:webp ? 'image/webp' : 'image/jpeg', upsert:false, cacheControl:'604800' });
     if (up.error) return log(`📺 Picture upload failed: ${up.error.message}`, 'bad'); }
   closeModal();
   const ok = await cloudCall('Booking a billboard', () => online.sb.rpc('ad_buy', { p_plan:plan, p_title:title, p_tagline:v('ad-tag'), p_link:link, p_image:path, p_color:v('ad-color') || '#ff3cac' }));
