@@ -1426,8 +1426,9 @@ function projectsSection(g){
     <div class="note" style="margin-top:6px">A coordination board only: pledges are promises, nothing is sent and the game never holds PLS. Agree how rewards are shared before anyone sends funds, and prefer a multisig wallet you all control as the withdrawal address. Only deal with people you trust.</div></div>`;
 }
 
+const GPLS_PUMP = 'https://pump.fun/coin/0xE9cDC533173737C752effD7214F3C7F7ebCA7707?chain=pulsechain';   // pump.fun lists the same token (same address)
 /* =========================================================
-   GPLS — the game's PulseChain token (created on Liberty Launch).
+   GPLS — the game's PulseChain token (created on Liberty Launch, also listed on pump.fun).
    The game never mints or sells GPLS. Players buy it on the launchpad / LibertySwap
    and spend it here by sending it to the treasury; the server checks every payment
    on-chain before granting the item. Token, treasury and prices live in Supabase
@@ -1593,7 +1594,7 @@ async function gplsPay(id){
     units = gplsUnits(String(v));
     if (units < gplsUnits(item.price_gpls)) return log(`The minimum is ${fmtGpls(gplsUnits(item.price_gpls))} GPLS.`, 'warn');
   }
-  if (gpls.bal != null && gpls.bal < units) return showModal(`<h2>Not enough GPLS</h2><p>${esc(item.name)} costs <b>${fmtGpls(units)} GPLS</b> and your wallet holds ${fmtGpls(gpls.bal)}.</p><div class="btns"><a class="btn" href="${esc(gpls.cfg.buy_url)}" target="_blank" rel="noopener">Get GPLS</a><button class="btn ghost" data-act="closeModal">Close</button></div>`);
+  if (gpls.bal != null && gpls.bal < units) return showModal(`<h2>Not enough GPLS</h2><p>${esc(item.name)} costs <b>${fmtGpls(units)} GPLS</b> and your wallet holds ${fmtGpls(gpls.bal)}.</p><div class="btns"><a class="btn" href="${esc(gpls.cfg.buy_url)}" target="_blank" rel="noopener">Get GPLS</a><a class="btn ghost" href="${GPLS_PUMP}" target="_blank" rel="noopener">pump.fun ↗</a><button class="btn ghost" data-act="closeModal">Close</button></div>`);
   gpls.busy = true; gpls.msg = 'Confirm the payment in your wallet…'; render(true);
   let tx = null;
   try {
@@ -1633,7 +1634,7 @@ async function gplsVerify(tx, id, tries = 24){
 function showGplsAbout(){
   const c = gpls.cfg || {};
   showModal(`<h2>GPLS</h2>
-    <p>GPLS is Validator Tycoon's token on PulseChain. It was launched on Liberty Launch: no presale and no team allocation, and it trades on LibertySwap once it graduates.</p>
+    <p>GPLS is Validator Tycoon's token on PulseChain. It was launched on Liberty Launch: no presale and no team allocation. You can buy it there or on pump.fun (same token, same address), and it trades on LibertySwap once it graduates.</p>
     <p><b>Spend it</b> on CEOs and premium items in the Company tab. Every payment is checked on PulseChain before the item unlocks.</p>
     <p><b>Stake it</b> for an in-game income boost and a share of the reward pool, which is filled only by player purchases.</p>
     ${+c.season_prize_gpls > 0 ? `<p><b>Earn it:</b> the top companies each season share <b>${fmt(+c.season_prize_gpls)} GPLS</b> from the treasury.</p>` : ''}
@@ -1642,11 +1643,11 @@ function showGplsAbout(){
     <p><b>Or play ranked</b>: optional weekly seasons where entry fees become prize money for the top 10.</p>
     <p class="note">GPLS is a volatile crypto token. Its price can fall to zero, and nothing in the game promises any value or return. Purchases are final. In-game coins are separate and have no real-world value. This is not financial advice. Validator Tycoon is not affiliated with LibertySwap or PulseChain.</p>
     ${c.token ? `<p class="note">Token: <span class="mono">${esc(c.token)}</span></p>` : ''}
-    <div class="btns">${c.buy_url ? `<a class="btn" href="${esc(c.buy_url)}" target="_blank" rel="noopener">Get GPLS</a>` : ''}<button class="btn ghost" data-act="closeModal">Close</button></div>`);
+    <div class="btns">${c.buy_url ? `<a class="btn" href="${esc(c.buy_url)}" target="_blank" rel="noopener">Get GPLS</a>` : ''}<a class="btn ghost" href="${GPLS_PUMP}" target="_blank" rel="noopener">pump.fun ↗</a><button class="btn ghost" data-act="closeModal">Close</button></div>`);
 }
 function gplsSection(){
   if (!online.user || !gpls.cfg) return '';
-  if (!gplsLive()) return `<div class="sec"><h3>🪙 GPLS</h3><div class="card"><div class="desc">${gpls.cfg.token ? `GPLS is live on Liberty Launch. The in-game shop opens when it graduates.${gpls.cfg.buy_url ? ` <a href="${esc(gpls.cfg.buy_url)}" target="_blank" rel="noopener">Get GPLS ↗</a>` : ''}` : `GPLS, the game's PulseChain token, is coming.`} Spend it on Founder items, longer offline earnings and an extra crew slot.</div><div class="btns"><button class="btn sm ghost" data-act="gplsAbout">About GPLS</button></div></div></div>`;
+  if (!gplsLive()) return `<div class="sec"><h3>🪙 GPLS</h3><div class="card"><div class="desc">${gpls.cfg.token ? `GPLS is live on Liberty Launch and pump.fun. The in-game shop opens when it graduates.${gpls.cfg.buy_url ? ` <a href="${esc(gpls.cfg.buy_url)}" target="_blank" rel="noopener">Liberty Launch ↗</a>` : ''} <a href="${GPLS_PUMP}" target="_blank" rel="noopener">pump.fun ↗</a>` : `GPLS, the game's PulseChain token, is coming.`} Spend it on Founder items, longer offline earnings and an extra crew slot.</div><div class="btns"><button class="btn sm ghost" data-act="gplsAbout">About GPLS</button></div></div></div>`;
   const wa = walletOfUser(online.user);
   const open = gplsShopOpen(), dis = !walletOfUser(online.user) || gpls.busy ? 'disabled' : '';
   const packs = gpls.shop.filter(it => kindOf(it.id) !== 'item').map(it => { const units = gplsUnits(it.price_gpls);
@@ -1662,7 +1663,7 @@ function gplsSection(){
     ${open ? '' : '<div class="desc" style="margin:4px 0 6px"><span class="tag">OPENS AFTER LAUNCH</span> The GPLS shop opens once GPLS has launched and has a market price, so prices are fair.</div>'}
     ${rows}
     ${packs ? `<div class="desc" style="margin:8px 0 2px;font-weight:600">Coin packs & boosts</div>${packs}${boughtHeld() >= 1 ? `<div class="note">${fmt(boughtHeld())} of your bought coins are left out of rankings right now. This fades to zero 24 hours after each purchase.</div>` : ''}` : ''}
-    <div class="btns"><a class="btn sm" href="${esc(gpls.cfg.buy_url)}" target="_blank" rel="noopener">Get GPLS</a><button class="btn sm ghost" data-act="gplsRefresh">Refresh</button><button class="btn sm ghost" data-act="gplsAbout">About GPLS</button></div>
+    <div class="btns"><a class="btn sm" href="${esc(gpls.cfg.buy_url)}" target="_blank" rel="noopener">Get GPLS</a><a class="btn sm ghost" href="${GPLS_PUMP}" target="_blank" rel="noopener">pump.fun ↗</a><button class="btn sm ghost" data-act="gplsRefresh">Refresh</button><button class="btn sm ghost" data-act="gplsAbout">About GPLS</button></div>
     ${gpls.busy ? `<div class="desc">${esc(gpls.msg)}</div>` : gpls.msg ? `<div class="desc">${esc(gpls.msg)}</div>` : ''}
     <div class="note" style="margin-top:6px">${gpls.cfg.checkout ? `Each payment is split on-chain: ${gpls.rewardBps ? (gpls.rewardBps/100) + '% goes to GPLS stakers, the rest' : 'it all goes'} to the game treasury.` : 'Payments go to the game treasury.'} Items unlock after PulseChain confirms them. Purchases are final. GPLS is a volatile token with no promised value; not financial advice.</div>
   </div></div>${stakeSection()}`;
@@ -1723,7 +1724,7 @@ async function rankedEnter(league){
   const L = (st.leagues || [])[+league]; if (!L) return;
   const wa = walletOfUser(online.user); if (!wa) return showAuth();
   const units = gplsUnits(L.fee_gpls);
-  if (gpls.bal != null && gpls.bal < units) return showModal(`<h2>Not enough GPLS</h2><p>The ${esc(L.name)} league entry is <b>${fmtGpls(units)} GPLS</b> and your wallet holds ${fmtGpls(gpls.bal)}.</p><div class="btns"><a class="btn" href="${esc(gpls.cfg.buy_url)}" target="_blank" rel="noopener">Get GPLS</a><button class="btn ghost" data-act="closeModal">Close</button></div>`);
+  if (gpls.bal != null && gpls.bal < units) return showModal(`<h2>Not enough GPLS</h2><p>The ${esc(L.name)} league entry is <b>${fmtGpls(units)} GPLS</b> and your wallet holds ${fmtGpls(gpls.bal)}.</p><div class="btns"><a class="btn" href="${esc(gpls.cfg.buy_url)}" target="_blank" rel="noopener">Get GPLS</a><a class="btn ghost" href="${GPLS_PUMP}" target="_blank" rel="noopener">pump.fun ↗</a><button class="btn ghost" data-act="closeModal">Close</button></div>`);
   ranked.busy = true; ranked.msg = 'Confirm in your wallet…'; render(true);
   try {
     const prov = await walletForPayments(); await switchChain(prov, '0x171');
